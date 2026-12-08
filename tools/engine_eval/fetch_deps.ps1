@@ -23,7 +23,22 @@ Get-Repo 'https://github.com/CalculatedCausality/3DLiveScanner.git' 'cc_fork' '1
 # vcpkg ports tree = vcpkg.json's builtin-baseline (the tool itself is the one bundled with Visual Studio)
 Get-Repo 'https://github.com/microsoft/vcpkg.git' 'vcpkg' 'a06f181f28277b10436c3d239af078d6d0c1bc32'
 
-# supereight2 portability fixes (MSVC; libc++ include; BoundedVector reserve), see patches/supereight2-portability.patch
+# Harness patches, applied once: re-running this script on a patched tree leaves it as it is.
+# Native git output goes through cmd so PowerShell 5.1 does not turn stderr into a terminating error.
+function Install-Patch($repo, $name) {
+    $patch = Join-Path $PSScriptRoot "patches\$name"
+    cmd /c "git -C `"$repo`" apply --reverse --check `"$patch`" >nul 2>nul"
+    if ($LASTEXITCODE -eq 0) { Write-Host "$name already applied"; return }
+    cmd /c "git -C `"$repo`" apply --check `"$patch`" >nul 2>nul"
+    if ($LASTEXITCODE -ne 0) { throw "$name does not apply to $repo (local changes?)" }
+    cmd /c "git -C `"$repo`" apply `"$patch`""
+    if ($LASTEXITCODE -ne 0) { throw "$name failed" }
+    Write-Host "$name applied"
+}
 $se2 = Join-Path $deps 'supereight2'
-git -C $se2 apply --check (Join-Path $PSScriptRoot 'patches\supereight2-portability.patch') 2>$null
-if ($LASTEXITCODE -eq 0) { git -C $se2 apply (Join-Path $PSScriptRoot 'patches\supereight2-portability.patch') }
+# portability: MSVC (2), BoundedVector reserve and the libc++ <algorithm> include (also needed on Android)
+Install-Patch $se2 'supereight2-portability.patch'
+# experiment: per-pixel depth weight (ARCore confidence) for the single-resolution TSDF update
+Install-Patch $se2 'supereight2-weights.patch'
+# experiment: the fork's truncation band in voxels as a variable (fixed at 3 upstream)
+Install-Patch (Join-Path $deps 'cc_fork') 'cc_fork-band.patch'

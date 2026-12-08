@@ -14,11 +14,13 @@ Android app: nothing in `scanner/` or `common/` is built or changed. Results and
 | `src/compat/unistd.h` | Windows stand-in for the fork's POSIX paging calls (Windows build only) |
 | `metrics.py` | mesh_stats + compare_meshes numbers, plane noise, flat-surface holes, desk-edge bevel |
 | `render.py` | offscreen side-by-side renders (shaded geometry + colour) from a dataset camera pose |
-| `run_all.py` | the run matrix (engines x voxel sizes x datasets) and the metrics |
-| `run_live.py` | live-path timing: per-frame integration + incremental extraction, both engines at 4/3/2 cm |
+| `run_all.py` | the quality runs and their metrics: `--set sweep` (fork weight threshold) and `--set main` (equal-band matrix) |
+| `run_live.py` | live-path timing: per-frame integration + incremental extraction (welded, with normals), both engines, 4/3/2 cm, desk/wall/room, fixed 64 m map for supereight2 |
 | `report.py` | the markdown tables of docs/ENGINE_COMPARISON.md from the result JSON |
 | `android/` | NDK r28c arm64 compile check of both cores (`build_android.ps1`) |
 | `patches/supereight2-portability.patch` | four supereight2 fixes: two for MSVC only (`map_impl.hpp` return types, `str_utils.cpp` path conversion), and two that Android needs too (`BoundedVector` reserves its 8 slots; `image.hpp` includes `<algorithm>` for libc++) |
+| `patches/supereight2-weights.patch` | experiment: per-pixel depth weight (ARCore confidence) in the single-resolution TSDF update |
+| `patches/cc_fork-band.patch` | experiment: the fork's truncation band in voxels as a variable (`--band`), fixed at 3 upstream |
 
 ## Setup (Windows 11, Visual Studio 2026 Community 18 with C++ workload)
 
@@ -27,7 +29,7 @@ powershell -ExecutionPolicy Bypass -File tools\engine_eval\fetch_deps.ps1
 ```
 Clones (source only, pinned commits) into `tools/engine_eval/deps/` (git-ignored):
 supereight2 `eb9260f` (v0.30.0) + its `srl_projection` submodule, CalculatedCausality/3DLiveScanner
-`196d44f`, and the vcpkg ports tree `a06f181`, then applies the supereight2 portability patch.
+`196d44f`, and the vcpkg ports tree `a06f181`, then applies the three patches (once; re-running leaves a patched tree as it is).
 
 Dependencies with the vcpkg that ships with Visual Studio (its own `bootstrap-vcpkg` is not used),
 into `<repo>/build/engine_eval/vcpkg_installed` (outside the CMake source dir: supereight2's
@@ -55,13 +57,18 @@ Copy each dataset (its `.jpg .mat .pcl .tms state.txt rotation.txt distortion.tx
 `tools/engine_eval/testdata/<name>.dataset` and the app's Tango3DR model (OBJ, plus its MTL/PNGs for
 renders) to `testdata/ref/<name>_tango.obj` (`<name>_tango_ai.obj` for the AI-depth model), then
 ```powershell
-python tools\engine_eval\run_all.py             # all engines/settings, then metrics
-python tools\engine_eval\run_all.py --skip-runs # metrics only
+python tools\engine_eval\run_all.py --set sweep  # fork weight threshold sweep, then metrics
+python tools\engine_eval\run_all.py --set main   # equal-band quality matrix, then metrics
+python tools\engine_eval\run_all.py --set main --skip-runs   # metrics only
+python tools\engine_eval\run_live.py             # live-path timing (also needs testdata/room.dataset)
+python tools\engine_eval\report.py tools\engine_eval\out\main   # the doc's quality tables
 ```
 Single runs (vcpkg's `bin` folder must be on `PATH` for the OpenCV DLLs):
 ```
-eval_fork --dataset DIR --out PREFIX --res 0.01 [--clearing 1] [--min-vertices 9] [--incremental 1] [--paging DIR --resident-mb 64]
-eval_se2  --dataset DIR --out PREFIX --res 0.01 [--multi 1] [--trunc 3] [--max-weight 100] [--min-conf 0.6]
+eval_fork --dataset DIR --out PREFIX --res 0.01 [--band 3] [--min-voxel-weight 0.25] [--clearing 1] [--min-vertices 9]
+          [--incremental 1] [--paging DIR --resident-mb 64]
+eval_se2  --dataset DIR --out PREFIX --res 0.01 [--trunc 3] [--weighted 1] [--max-weight 255] [--multi 1]
+          [--map-dim 64] [--incremental 1] [--mesh-band-only 1] [--repeat 2] [--csv 1] [--far 7]
 ```
 Each writes `PREFIX.ply` (binary, vertex colours), `PREFIX.obj` (same mesh, for the Python tools)
 and `PREFIX.json` (frames fused, triangles, times, engine and process peak memory). Meshes are in

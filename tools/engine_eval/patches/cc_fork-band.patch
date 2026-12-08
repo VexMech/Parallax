@@ -1,0 +1,35 @@
+diff --git a/reconstruction/core.cc b/reconstruction/core.cc
+index 9282098..876a17c 100644
+--- a/reconstruction/core.cc
++++ b/reconstruction/core.cc
+@@ -28,6 +28,8 @@
+ #endif
+ 
+ namespace recon {
++// engine_eval harness only: truncation band in voxels (the fork fixes it at 3)
++double g_band_voxels = 3;
+ const size_t kAllocationLimit = 256u * 1024u * 1024u;
+ const uint32_t kPointLimit = 1000000;
+ const int kCoordinateLimit = 1000000; // lattice coordinates, not metres
+@@ -614,7 +616,7 @@ double nextChunkSupportBoundary(const glm::dvec3& q, const Index& base,
+ void integrateDirect(Transaction& tx, const float* point, const Pose& camera,
+                const Tango3DR_ImageBuffer* image, const Pose& color_pose) {
+     const double* cfg = tx.context.config.values;
+-    double h = cfg[Resolution], mu = 3*h;
++    double h = cfg[Resolution], mu = g_band_voxels*h;
+     glm::dvec3 p(point[0], point[1], point[2]);
+     glm::dvec3 surface = camera.world(p);
+     double range = glm::length(p);
+diff --git a/reconstruction/ray_fusion.h b/reconstruction/ray_fusion.h
+index c9f130d..ea64777 100644
+--- a/reconstruction/ray_fusion.h
++++ b/reconstruction/ray_fusion.h
+@@ -7,7 +7,7 @@ void integrate(Transaction& tx, const float* point, const Pose& camera,
+                const Tango3DR_ImageBuffer* image, const Pose& color_pose) {
+     if (!tx.context.pager) { integrateDirect(tx,point,camera,image,color_pose); return; }
+     const double* cfg = tx.context.config.values;
+-    double h = cfg[Resolution], mu = 3*h;
++    double h = cfg[Resolution], mu = g_band_voxels*h;
+     glm::dvec3 p(point[0], point[1], point[2]);
+     glm::dvec3 surface = camera.world(p);
+     double range = glm::length(p);

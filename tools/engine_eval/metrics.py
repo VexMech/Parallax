@@ -5,6 +5,10 @@
 
 All meshes must be in the same frame (the app's OBJ export frame; the harness writes that).
 Per mesh:
+  filter        first, every mesh (the reference too) loses its connected pieces with fewer than
+                --min-vertices (default 9) welded vertices: the fork and Tango3DR drop such pieces
+                themselves (min_num_vertices 9), supereight2 does not. raw_triangles and
+                raw_components are the counts before; everything else is measured after.
   geometry      tools/mesh_stats.py geometry_stats (0.5 mm weld): triangles, components,
                 largest_comp, open_edge_share, area_m2
   vs reference  tools/ml/compare_meshes.py method (surface samples 40000/m2, face-centroid to
@@ -25,6 +29,8 @@ Per mesh:
 import argparse, importlib.util, json, os, sys
 
 import numpy as np
+from scipy.sparse import coo_matrix
+from scipy.sparse.csgraph import connected_components
 from scipy.spatial import ConvexHull, cKDTree
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -53,6 +59,23 @@ def load(path):
                 for k in range(1, len(p) - 1):  # fan, as mesh_stats.py
                     f.append((p[0], p[k], p[k + 1]))
     return np.array(v, np.float64), np.array(f, np.int64).reshape(-1, 3)
+
+
+def drop_small_pieces(v, f, min_vertices, weld=0.0005):
+    """Faces of connected pieces (vertices welded at `weld`, as mesh_stats) with at least
+    `min_vertices` distinct vertices; also returns the number of pieces before."""
+    if len(f) == 0:
+        return f, 0
+    _, wid = np.unique(np.round(v / weld).astype(np.int64), axis=0, return_inverse=True)
+    wid = wid.reshape(-1)
+    g = wid[f]
+    n = int(wid.max()) + 1
+    a = np.r_[g[:, 0], g[:, 1]]; b = np.r_[g[:, 1], g[:, 2]]
+    ncomp, label = connected_components(coo_matrix((np.ones(len(a)), (a, b)), shape=(n, n)), directed=False)
+    used = np.unique(g)
+    size = np.bincount(label[used], minlength=ncomp)
+    pieces = int((size > 0).sum())
+    return f[size[label[g[:, 0]]] >= min_vertices], pieces
 
 
 def surface(v, f, per_m2, seed=0):
@@ -275,10 +298,14 @@ def main():
     ap.add_argument("--edge-top", default="", help="lo,hi: find the top plane of the edge among "
                     "horizontal surface within this height window (cluttered tops are small)")
     ap.add_argument("--names", default="", help="comma-separated labels for the meshes")
+    ap.add_argument("--min-vertices", type=int, default=9, help="drop pieces with fewer vertices (0: off)")
     ap.add_argument("meshes", nargs="+")
     a = ap.parse_args()
     names = a.names.split(",") if a.names else [os.path.basename(m) for m in a.meshes]
     vr, fr = load(a.ref)
+    fr_raw = fr
+    if a.min_vertices > 0:
+        fr, _ = drop_small_pieces(vr, fr, a.min_vertices)
     planes = find_planes(vr, fr)
     edge = None
     if a.edge:
@@ -288,7 +315,7 @@ def main():
             tops = find_planes(vr, fr, max_planes=1, min_area=0.03, ywin=(lo, hi), horizontal_only=True)
             top = tops[0] if tops else None
         edge = edge_setup(planes, top)
-    result = {"ref": a.ref, "planes": [{k: (v.tolist() if isinstance(v, np.ndarray) else v)
+    result = {"ref": a.ref, "min_vertices": a.min_vertices, "planes": [{k: (v.tolist() if isinstance(v, np.ndarray) else v)
                                         for k, v in p.items() if k not in ("eq", "u", "w")} for p in planes],
               "edge": None if edge is None else {"len_m": float(np.linalg.norm(edge["line"][-1] - edge["line"][0])),
                                                  "top_height": edge["top"]["height"],
@@ -297,8 +324,10 @@ def main():
                                                  "start": edge["line"][0].tolist(), "end": edge["line"][-1].tolist()},
               "meshes": {}}
     for name, path in [("tango3dr", a.ref)] + list(zip(names, a.meshes)):
-        v, f = (vr, fr) if path == a.ref else load(path)
-        r = {"obj": path}
+        v, f = (vr, fr_raw) if path == a.ref else load(path)
+        r = {"obj": path, "raw_triangles": int(len(f))}
+        if a.min_vertices > 0:
+            f, r["raw_components"] = drop_small_pieces(v, f, a.min_vertices)
         g = mesh_stats.geometry_stats([tuple(x) for x in v], [tuple(x) for x in f], 0.0005)
         r.update({k: g[k] for k in ("triangles", "components", "largest_comp", "open_edge_share",
                                     "nonmanifold_edges", "area_m2")})

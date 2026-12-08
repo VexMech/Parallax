@@ -14,6 +14,16 @@
 //
 // eval_se2 --dataset DIR --out PREFIX [--res 0.02] [--multi 1] [--trunc 3] [--max-weight 100]
 //          [--min-conf 0] [--near 0.01] [--far 7] [--no-colour 1] [--verbose 1] [--incremental 1]
+//          [--weighted 1] [--map-dim 64] [--repeat 1] [--csv 1] [--mesh-band-only 1]
+// --weighted 1: the ARCore confidence of each point is its depth pixel's weight (needs
+//   patches/supereight2-weights.patch; single-resolution only). Colour stays one count per update.
+// --map-dim D: a fixed D-metre cube centred on the first camera position, as a live adapter must
+//   use (default: the bounding box of all frames, which only an offline rebuild can know).
+// --repeat N: replay the dataset N times in the same place (revisits: the map stops growing but
+//   every frustum holds more allocated blocks). --csv 1: per-frame times and block counts.
+// --incremental 1: after each frame, mesh the reported blocks plus their negative-side neighbours
+//   and convert the triangles to a Tango3DR-style indexed mesh (welded vertices, vertex normals,
+//   colours), all inside the timed extraction.
 #include <se/supereight.hpp>
 #include <opencv2/imgcodecs.hpp>
 #include <opencv2/imgproc.hpp>
@@ -76,12 +86,17 @@ int run(std::map<std::string, std::string>& a) {
 
     // Map extent: bounding box of all points in the world frame, plus a margin.
     Eigen::Vector3f lo = Eigen::Vector3f::Constant(1e9f), hi = Eigen::Vector3f::Constant(-1e9f);
+    const float fixedDim = (float)num("map-dim", 0);
+    Eigen::Vector3f firstCam = Eigen::Vector3f::Zero();
+    bool haveFirst = false;
     for (int i = 0; i < count; ++i) {
+        if (fixedDim > 0 && haveFirst) break;
         Mat4 pose;
         if (!ds.HasPose(i) || !ds.HasPointCloud(i) || !ds.ReadColorPose(i, pose)) continue;
         std::vector<Point> pts = ds.ReadPointCloud(i);
         Eigen::Isometry3f T = toIso(pose);
         Eigen::Vector3f t = T.translation();
+        if (!haveFirst) { firstCam = t; haveFirst = true; }
         lo = lo.cwiseMin(t); hi = hi.cwiseMax(t);
         for (auto& p : pts) {
             if (p.z <= 0 || p.z > num("far", 7)) continue;
@@ -95,6 +110,11 @@ int run(std::map<std::string, std::string>& a) {
     mapConfig.dim = Eigen::Vector3f::Constant(dim);
     mapConfig.res = res;
     mapConfig.T_MW = Eigen::Isometry3f(Eigen::Translation3f(-(lo - Eigen::Vector3f::Constant(margin))));
+    if (fixedDim > 0) {
+        dim = fixedDim;
+        mapConfig.dim = Eigen::Vector3f::Constant(dim);
+        mapConfig.T_MW = Eigen::Isometry3f(Eigen::Translation3f(Eigen::Vector3f::Constant(dim / 2) - firstCam));
+    }
     typename MapType::DataType::Config dataConfig;
     dataConfig.field.truncation_boundary_factor = (float)num("trunc", 3);
     dataConfig.field.max_weight = (float)num("max-weight", 100);
@@ -102,7 +122,12 @@ int run(std::map<std::string, std::string>& a) {
 
     // Depth image: ARCore's grid plus a margin of 16 samples (index range differs a little per frame)
     const int margin_px = 16, dw = 90 + 2 * margin_px, dh = 160 + 2 * margin_px;
-    se::Image<float> depth(dw, dh);
+    se::Image<float> depth(dw, dh), weight(dw, dh);
+    const bool weighted = num("weighted", 0) != 0;
+    const int repeat = std::max(1, (int)num("repeat", 1));
+    const bool csv = num("csv", 0) != 0;
+    FILE* csvFile = csv ? fopen((out + ".csv").c_str(), "w") : nullptr;
+    if (csvFile) fprintf(csvFile, "pass,frame,integrate_ms,extract_ms,reported_blocks,meshed_blocks,map_blocks\n");
     se::Image<se::RGB> colour(width, height);
     se::MapIntegrator integrator(map);
 
@@ -112,8 +137,11 @@ int run(std::map<std::string, std::string>& a) {
     double ms_read = 0, ms_fuse = 0, max_frame_ms = 0, ms_incr = 0;
     std::vector<double> fuse_ms, incr_ms, live_ms;  // per fused frame
     const bool incremental = num("incremental", 0) != 0;
+    const bool bandOnly = num("mesh-band-only", 0) != 0;
     size_t max_mesh_blocks = 0;
     size_t max_updated = 0;
+    double ms_weld = 0;
+    for (int pass = 0; pass < repeat; ++pass)
     for (int i = 0; i < count; ++i) {
         Clock tr;
         Mat4 pose;
@@ -144,6 +172,7 @@ int run(std::map<std::string, std::string>& a) {
         const double i0 = std::round((umin - gu.phase) / gu.pitch) - margin_px;
         const double j0 = std::round((vmin - gv.phase) / gv.pitch) - margin_px;
         std::fill(depth.data(), depth.data() + depth.size(), 0.f);
+        std::fill(weight.data(), weight.data() + weight.size(), 0.f);
         size_t k = 0;
         for (auto& p : pts) {
             if (p.z <= 0) continue;
@@ -154,7 +183,7 @@ int run(std::map<std::string, std::string>& a) {
             if (x < 0 || y < 0 || x >= dw || y >= dh) { outside++; continue; }
             float& d = depth(x, y);
             if (d != 0) collisions++;
-            if (d == 0 || p.z < d) d = p.z;
+            if (d == 0 || p.z < d) { d = p.z; weight(x, y) = p.conf; }
             points++;
         }
         for (size_t q = 0; q < depth.size(); ++q) pixels += depth.data()[q] > 0;
@@ -174,11 +203,12 @@ int run(std::map<std::string, std::string>& a) {
         const Eigen::Isometry3f T_WS = toIso(pose);
         std::unordered_set<const se::OctantBase*> updated;
         if (verbose) fprintf(stderr, "integrate %d\n", i);
-        if (haveImage)
-            integrator.integrateDepth(i, se::Measurements{se::Measurement{depth, depthSensor, T_WS},
-                                                          se::Measurement{colour, colourSensor, T_WS}}, &updated);
-        else
-            integrator.integrateDepth(i, se::Measurements{se::Measurement{depth, depthSensor, T_WS}}, &updated);
+        typedef se::Measurements<se::PinholeCamera> Ms;
+        Ms measurements = haveImage
+            ? Ms{se::Measurement{depth, depthSensor, T_WS}, se::Measurement{colour, colourSensor, T_WS}}
+            : Ms{se::Measurement{depth, depthSensor, T_WS}};
+        if (weighted) measurements.depth_weight = &weight;
+        integrator.integrateDepth(pass * count + i, measurements, &updated);
         double frame_ms = tf.ms();
         ms_fuse += frame_ms;
         fuse_ms.push_back(frame_ms);
@@ -192,7 +222,29 @@ int run(std::map<std::string, std::string>& a) {
                 typedef typename OctreeType::BlockType BlockType;
                 const OctreeType& octree = map.getOctree();
                 std::unordered_set<const se::OctantBase*> todo;
-                for (const se::OctantBase* o : updated) {
+                // Which blocks to re-mesh: everything integrateDepth reports (all allocated blocks in
+                // the frustum), or with --mesh-band-only 1 only the blocks the truncation band of this
+                // frame's points passes through (where the surface can have changed).
+                std::vector<const se::OctantBase*> sources;
+                if (bandOnly) {
+                    const float band = res * dataConfig.field.truncation_boundary_factor;
+                    std::unordered_set<const se::OctantBase*> seen;
+                    for (auto& p : pts) {
+                        if (p.z <= 0 || p.conf < minConf) continue;
+                        const Eigen::Vector3f c(p.x, p.y, p.z);
+                        const float r = c.norm();
+                        for (float d : {-band, 0.f, band}) {
+                            Eigen::Vector3i vc;
+                            if (!map.template pointToVoxel<se::Safe::On>(T_WS * (c * ((r + d) / r)), vc)) continue;
+                            const Eigen::Vector3i bc = vc - vc.unaryExpr([](int x) { return x % BlockType::size; });
+                            const se::OctantBase* b = se::fetcher::block<OctreeType>(bc, static_cast<const se::OctantBase*>(octree.getRoot()));
+                            if (b && b->is_block && seen.insert(b).second) sources.push_back(b);
+                        }
+                    }
+                } else {
+                    sources.assign(updated.begin(), updated.end());
+                }
+                for (const se::OctantBase* o : sources) {
                     if (!o->is_block) continue;
                     const Eigen::Vector3i c = static_cast<const BlockType*>(o)->coord;
                     for (int dz = 0; dz <= 1; ++dz) for (int dy = 0; dy <= 1; ++dy) for (int dx = 0; dx <= 1; ++dx) {
@@ -205,13 +257,48 @@ int run(std::map<std::string, std::string>& a) {
                 std::vector<const BlockType*> blocks;
                 for (const se::OctantBase* b : todo) blocks.push_back(static_cast<const BlockType*>(b));
                 auto part = se::algorithms::marching_cube_kernel(octree, blocks);
+                // Tango3DR_Mesh-like output: welded vertices, vertex normals, colours, faces
+                Clock tw;
+                MeshOut segment;
+                for (auto& tri : part) {
+                    uint32_t id[3];
+                    for (int q = 0; q < 3; ++q) {
+                        uint8_t rgb[3] = {255, 255, 255};
+                        if (tri.colour.vertexes) {
+                            const se::RGB& c = (*tri.colour.vertexes)[q];
+                            rgb[0] = c.r; rgb[1] = c.g; rgb[2] = c.b;
+                        }
+                        id[q] = segment.vertex(tri.vertexes[q].x(), tri.vertexes[q].y(), tri.vertexes[q].z(), rgb);
+                    }
+                    segment.triangle(id[0], id[1], id[2]);
+                }
+                std::vector<float> normals(segment.v.size(), 0.f);
+                for (size_t f = 0; f < segment.faces(); ++f) {
+                    const float* a = &segment.v[3 * segment.f[3 * f]];
+                    const float* b = &segment.v[3 * segment.f[3 * f + 1]];
+                    const float* c = &segment.v[3 * segment.f[3 * f + 2]];
+                    const float u[3] = {b[0] - a[0], b[1] - a[1], b[2] - a[2]}, w[3] = {c[0] - a[0], c[1] - a[1], c[2] - a[2]};
+                    const float n[3] = {u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]};
+                    for (int q = 0; q < 3; ++q)
+                        for (int r = 0; r < 3; ++r) normals[3 * segment.f[3 * f + q] + r] += n[r];
+                }
+                for (size_t q = 0; q < normals.size(); q += 3) {
+                    float l = std::sqrt(normals[q] * normals[q] + normals[q + 1] * normals[q + 1] + normals[q + 2] * normals[q + 2]);
+                    if (l > 0) { normals[q] /= l; normals[q + 1] /= l; normals[q + 2] /= l; }
+                }
+                ms_weld += tw.ms();
                 double incr = ti.ms();
                 ms_incr += incr;
                 incr_ms.push_back(incr);
                 live_ms.push_back(frame_ms + incr);
                 max_mesh_blocks = std::max(max_mesh_blocks, blocks.size());
                 frame_ms += incr;
-                (void)part;
+                if (csvFile) {
+                    size_t mapBlocks = 0;
+                    for (const se::OctantBase* o : map.getOctree()) mapBlocks += o->is_block;
+                    fprintf(csvFile, "%d,%d,%.3f,%.3f,%zu,%zu,%zu\n", pass, i, fuse_ms.back(), incr, updated.size(),
+                            blocks.size(), mapBlocks);
+                }
             }
         }
         max_frame_ms = std::max(max_frame_ms, frame_ms);
@@ -244,6 +331,7 @@ int run(std::map<std::string, std::string>& a) {
     for (const se::OctantBase* o : map.getOctree()) (o->is_block ? blocks : nodes)++;
     Memory mem = processMemory();
 
+    if (csvFile) fclose(csvFile);
     mesh.writePly(out + ".ply");
     mesh.writeObj(out + ".obj");
     Json j;
@@ -267,6 +355,9 @@ int run(std::map<std::string, std::string>& a) {
     j.num("ms_read", ms_read); j.num("ms_fuse", ms_fuse); j.num("ms_mesh", ms_mesh);
     j.num("max_frame_ms", max_frame_ms); j.num("ms_total", total.ms());
     j.num("ms_incremental_extract", ms_incr); j.num("max_mesh_blocks_per_frame", (double)max_mesh_blocks);
+    j.num("ms_incremental_weld_normals", ms_weld);
+    j.num("weighted", weighted); j.num("map_dim_fixed", fixedDim); j.num("repeat", repeat);
+    j.num("far", num("far", 7)); j.num("mesh_band_only", bandOnly);
     j.stats("fuse_ms", fuse_ms); j.stats("extract_ms", incr_ms); j.stats("live_ms", live_ms);
     j.num("peak_working_set_mb", mem.peak_working_set_mb);
     j.num("peak_private_mb", mem.peak_private_mb);

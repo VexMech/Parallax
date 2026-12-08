@@ -8,7 +8,8 @@
 // (max_chunks, max_update_chunks, max_update_work) high enough that no frame is rejected.
 //
 // eval_fork --dataset DIR --out PREFIX [--res 0.02] [--clearing 1] [--min-vertices 9]
-//           [--min-depth 0.01] [--max-depth 7] [--min-conf 0] [--incremental 1] [--paging DIR --resident-mb 64 --backing-mb 1536]
+//           [--min-depth 0.01] [--max-depth 7] [--min-conf 0] [--min-voxel-weight 1] [--band 3]
+//           [--incremental 1] [--paging DIR --resident-mb 64 --backing-mb 1536]
 #include <tango_3d_reconstruction_api.h>
 #include "paging.h"
 #include <glm/glm.hpp>
@@ -21,6 +22,10 @@
 #include "common.h"
 
 using namespace eval;
+
+// Truncation band in voxels: the fork fixes it at 3; patches/cc_fork-band.patch makes it a global
+// so equal-band comparisons with supereight2 are possible (harness only).
+namespace recon { extern double g_band_voxels; }
 
 static Tango3DR_Pose toPose(const Mat4& m) {
     // TangoTexturize::Extract3DRPose: translation = column 3, orientation = quat_cast (x, y, z, w)
@@ -69,6 +74,10 @@ int main(int argc, char** argv) {
     bad += Tango3DR_Config_setInt32(cfg, "max_chunks", (int)num("max-chunks", 4096)) != TANGO_3DR_SUCCESS;
     bad += Tango3DR_Config_setInt32(cfg, "max_update_chunks", (int)num("max-update-chunks", 1024)) != TANGO_3DR_SUCCESS;
     bad += Tango3DR_Config_setInt32(cfg, "max_update_work", (int)num("max-work", 64000000)) != TANGO_3DR_SUCCESS;
+    // weight below which a voxel counts as unobserved when meshing (fork default 1)
+    if (a.count("min-voxel-weight"))
+        bad += Tango3DR_Config_setDouble(cfg, "min_voxel_weight", num("min-voxel-weight", 1)) != TANGO_3DR_SUCCESS;
+    recon::g_band_voxels = num("band", 3);
     if (a.count("min-conf"))
         bad += Tango3DR_Config_setDouble(cfg, "min_confidence", num("min-conf", 0)) != TANGO_3DR_SUCCESS;
     if (bad) { fprintf(stderr, "config rejected (%d)\n", bad); return 1; }
@@ -189,6 +198,8 @@ int main(int argc, char** argv) {
     j.str("dataset", a["dataset"]);
     j.num("res", res);
     j.num("clearing", clearing);
+    j.num("band_voxels", recon::g_band_voxels);
+    j.num("min_voxel_weight", num("min-voxel-weight", 1));
     j.num("frames", count); j.num("fused", fused); j.num("rejected", rejected); j.num("skipped", skipped);
     j.num("points", (double)points);
     j.num("segments", segments); j.num("segments_empty", empty); j.num("segments_failed", failed);

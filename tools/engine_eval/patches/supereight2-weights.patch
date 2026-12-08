@@ -1,0 +1,90 @@
+diff --git a/include/se/integrator/measurement.hpp b/include/se/integrator/measurement.hpp
+index 04f474d..5e021c0 100644
+--- a/include/se/integrator/measurement.hpp
++++ b/include/se/integrator/measurement.hpp
+@@ -50,6 +50,11 @@ struct Measurements {
+      */
+     Image<uint8_t>* free_only_mask = nullptr;
+ 
++    /** Optional per-pixel weight of the depth measurement (e.g. sensor confidence), same size as
++     * the depth image. nullptr: every measurement has weight 1. Single-resolution TSDF only.
++     */
++    const Image<float>* depth_weight = nullptr;
++
+     EIGEN_MAKE_ALIGNED_OPERATOR_NEW
+ };
+ 
+diff --git a/include/se/integrator/updater/impl/singleres_tsdf_updater_impl.hpp b/include/se/integrator/updater/impl/singleres_tsdf_updater_impl.hpp
+index f9a87fc..b84ee3e 100644
+--- a/include/se/integrator/updater/impl/singleres_tsdf_updater_impl.hpp
++++ b/include/se/integrator/updater/impl/singleres_tsdf_updater_impl.hpp
+@@ -72,14 +72,25 @@ Updater<Map<Data<Field::TSDF, ColB, IdB>, Res::Single, BlockSize>, SensorT>::Upd
+                     if (depth_value < measurements.depth.sensor.near_plane) {
+                         continue;
+                     }
++                    const field_t depth_w = measurements.depth_weight
++                        ? (*measurements.depth_weight)(depth_pixel.x(), depth_pixel.y())
++                        : field_t(1);
++                    if (!(depth_w > 0)) {
++                        continue;
++                    }
+ 
+                     // Update the TSDF
+                     const float m = measurements.depth.sensor.measurementFromPoint(point_C);
+                     const field_t sdf_value = (depth_value - m) / m * point_C.norm();
+ 
+                     DataType& data = block.data(voxel_coord);
+-                    const bool field_updated = data.field.update(
+-                        sdf_value, truncation_boundary, map.getDataConfig().field.max_weight);
++                    const bool field_updated = measurements.depth_weight
++                        ? data.field.update(sdf_value,
++                                            truncation_boundary,
++                                            map.getDataConfig().field.max_weight,
++                                            depth_w)
++                        : data.field.update(
++                            sdf_value, truncation_boundary, map.getDataConfig().field.max_weight);
+ 
+                     // Compute the coordinates of the depth hit in the depth sensor frame C if data
+                     // other than depth needs to be integrated.
+diff --git a/include/se/map/data_field.hpp b/include/se/map/data_field.hpp
+index 9c607df..54d4ec1 100644
+--- a/include/se/map/data_field.hpp
++++ b/include/se/map/data_field.hpp
+@@ -92,6 +92,12 @@ struct FieldData<Field::TSDF> {
+      */
+     bool update(const field_t sdf, const field_t truncation_boundary, const weight_t max_weight);
+ 
++    /** Same as above, but the measurement has weight \p w (> 0) instead of 1. */
++    bool update(const field_t sdf,
++                const field_t truncation_boundary,
++                const weight_t max_weight,
++                const weight_t w);
++
+     struct Config {
+         field_t truncation_boundary_factor = 8;
+         weight_t max_weight = 100;
+diff --git a/include/se/map/impl/data_field_impl.hpp b/include/se/map/impl/data_field_impl.hpp
+index c1e968e..d31ce0e 100644
+--- a/include/se/map/impl/data_field_impl.hpp
++++ b/include/se/map/impl/data_field_impl.hpp
+@@ -53,6 +53,20 @@ inline bool FieldData<Field::TSDF>::update(const field_t sdf,
+     return true;
+ }
+ 
++inline bool FieldData<Field::TSDF>::update(const field_t sdf,
++                                           const field_t truncation_boundary,
++                                           const weight_t max_weight,
++                                           const weight_t w)
++{
++    if (sdf < -truncation_boundary) {
++        return false;
++    }
++    const field_t tsdf_update = std::min(sdf / truncation_boundary, field_t(1));
++    tsdf = (tsdf * weight + tsdf_update * w) / (weight + w);
++    weight = std::min(weight + w, max_weight);
++    return true;
++}
++
+ } // namespace se
+ 
+ #endif // SE_DATA_FIELD_IMPL_HPP

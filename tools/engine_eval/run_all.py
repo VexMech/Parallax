@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """Runs every engine x setting on every dataset, then the metrics.
 
-  python tools/engine_eval/run_all.py [--only desk] [--skip-runs] [--skip-metrics]
+  python tools/engine_eval/run_all.py [--set main|sweep] [--only desk] [--skip-runs] [--skip-metrics]
 
 Inputs (git-ignored): testdata/<name>.dataset (copies of scans/.../*.dataset: jpg, mat, pcl, tms,
 state.txt, rotation.txt) and testdata/ref/<name>_tango.obj (the app's Tango3DR model of the same
-dataset). Outputs: out/<name>_<config>.{ply,obj,json,log}, out/<name>_metrics.json.
+dataset). Outputs: out/<set>/<name>_<config>.{ply,obj,json,log}, out/<set>/<name>_metrics.json.
 """
 import argparse, os, subprocess, sys
 
@@ -15,32 +15,47 @@ BIN = os.path.join(REPO, "build", "engine_eval", "cmake")
 DLLS = os.path.join(REPO, "build", "engine_eval", "vcpkg_installed", "x64-windows", "bin")
 
 DATASETS = {"desk": {"edge": "-0.10,0.05"}, "wall": {"edge": ""}}  # desk: chest top at y ~ -0.02
-# name -> (executable, arguments)
-CONFIGS = {
-    "fork_2cm": ("eval_fork", ["--res", "0.02"]),
-    "fork_15mm": ("eval_fork", ["--res", "0.015"]),
-    "fork_1cm": ("eval_fork", ["--res", "0.01"]),
-    "se2s_2cm": ("eval_se2", ["--res", "0.02", "--trunc", "3"]),
-    "se2s_15mm": ("eval_se2", ["--res", "0.015", "--trunc", "3"]),
-    "se2s_15mm_t4": ("eval_se2", ["--res", "0.015", "--trunc", "4"]),
-    "se2s_1cm": ("eval_se2", ["--res", "0.01", "--trunc", "3"]),
-    "se2s_1cm_t6": ("eval_se2", ["--res", "0.01", "--trunc", "6"]),
-    "se2m_1cm": ("eval_se2", ["--res", "0.01", "--trunc", "3", "--multi", "1"]),
-    "se2m_2cm": ("eval_se2", ["--res", "0.02", "--trunc", "3", "--multi", "1"]),
+# Fork weight threshold (min_voxel_weight) chosen by the "sweep" set: see docs/ENGINE_COMPARISON.md
+FORK_MVW = "0.25"
+SE2 = ["--weighted", "1", "--max-weight", "255"]  # confidence-weighted; 255 = the 8-bit colour cap
+
+# set -> name -> (executable, arguments). Bands are given in voxels ("b3" = 3 voxels).
+SETS = {
+    "sweep": {f"fork_{r}_b3_w{w}": ("eval_fork", ["--res", res, "--band", "3", "--min-voxel-weight", w])
+              for r, res in (("15mm", "0.015"), ("1cm", "0.01")) for w in ("1", "0.5", "0.25", "0.1")},
+    "main": {
+        # equal 3-voxel band
+        "fork_2cm_b3": ("eval_fork", ["--res", "0.02", "--band", "3", "--min-voxel-weight", FORK_MVW]),
+        "fork_15mm_b3": ("eval_fork", ["--res", "0.015", "--band", "3", "--min-voxel-weight", FORK_MVW]),
+        "fork_1cm_b3": ("eval_fork", ["--res", "0.01", "--band", "3", "--min-voxel-weight", FORK_MVW]),
+        "se2_2cm_b3": ("eval_se2", ["--res", "0.02", "--trunc", "3"] + SE2),
+        "se2_15mm_b3": ("eval_se2", ["--res", "0.015", "--trunc", "3"] + SE2),
+        "se2_1cm_b3": ("eval_se2", ["--res", "0.01", "--trunc", "3"] + SE2),
+        # equal 6 cm band
+        "fork_15mm_b4": ("eval_fork", ["--res", "0.015", "--band", "4", "--min-voxel-weight", FORK_MVW]),
+        "fork_1cm_b6": ("eval_fork", ["--res", "0.01", "--band", "6", "--min-voxel-weight", FORK_MVW]),
+        "se2_15mm_b4": ("eval_se2", ["--res", "0.015", "--trunc", "4"] + SE2),
+        "se2_1cm_b6": ("eval_se2", ["--res", "0.01", "--trunc", "6"] + SE2),
+        # what the defaults/stock settings change
+        "fork_1cm_b3_w1": ("eval_fork", ["--res", "0.01", "--band", "3", "--min-voxel-weight", "1"]),
+        "se2_15mm_b4_unweighted": ("eval_se2", ["--res", "0.015", "--trunc", "4", "--max-weight", "255"]),
+    },
 }
 
 
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--only", default="")
-    ap.add_argument("--configs", default="", help="comma-separated subset of " + ",".join(CONFIGS))
+    ap.add_argument("--set", default="main", choices=sorted(SETS))
+    ap.add_argument("--configs", default="", help="comma-separated subset of the set's configs")
     ap.add_argument("--skip-runs", action="store_true")
     ap.add_argument("--skip-metrics", action="store_true")
     a = ap.parse_args()
     os.chdir(REPO)  # repo-relative paths only: they end up in the result files
     env = dict(os.environ, PATH=DLLS + os.pathsep + os.environ.get("PATH", ""))
     here = os.path.relpath(HERE, REPO)
-    out = os.path.join(here, "out")
+    CONFIGS = SETS[a.set]
+    out = os.path.join(here, "out", a.set)
     os.makedirs(out, exist_ok=True)
     configs = [c for c in CONFIGS if not a.configs or c in a.configs.split(",")]
     for ds, opt in DATASETS.items():
