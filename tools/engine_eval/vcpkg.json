@@ -1,0 +1,25 @@
+{
+  "name": "parallax-engine-eval",
+  "version-string": "0.1",
+  "description": "Desktop harness comparing reconstruction engines (not part of the app)",
+  "dependencies": [
+    "eigen3",
+    "boost-pool",
+    {
+      "name": "opencv4",
+      "default-features": false,
+      "features": [
+        "jpeg",
+        "png"
+      ]
+    }
+  ],
+  "builtin-baseline": "a06f181f28277b10436c3d239af078d6d0c1bc32",
+  "overrides": [
+    {
+      "name": "eigen3",
+      "version": "3.4.1",
+      "port-version": 1
+    }
+  ]
+}

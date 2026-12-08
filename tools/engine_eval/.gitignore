@@ -1,0 +1,6 @@
+# fetched sources (fetch_deps.ps1), vcpkg installs, builds, test data and outputs
+deps/
+vcpkg_installed/
+build/
+out/
+testdata/

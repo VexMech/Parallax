@@ -1,0 +1,102 @@
+diff --git a/include/se/common/bounded_vector.hpp b/include/se/common/bounded_vector.hpp
+index affb97d..1b09820 100644
+--- a/include/se/common/bounded_vector.hpp
++++ b/include/se/common/bounded_vector.hpp
+@@ -7,6 +7,7 @@
+ #ifndef SE_COMMON_BOUNDED_VECTOR_HPP
+ #define SE_COMMON_BOUNDED_VECTOR_HPP
+ 
++#include <initializer_list>
+ #include <vector>
+ 
+ #include "math_util.hpp"
+@@ -76,7 +77,37 @@ class ArrayAllocator {
+  * \note \p N must be a power of 2 due to how std::vector typically grows the internal buffer.
+  */
+ template<typename T, std::size_t N>
+-using BoundedVector = std::vector<T, detail::ArrayAllocator<T, N>>;
++class BoundedVector : public std::vector<T, detail::ArrayAllocator<T, N>> {
++    public:
++    // Reserve the whole array at once: MSVC's std::vector grows by 1.5x (1, 2, 3, 4, 6, 9) and
++    // would request more than N elements from ArrayAllocator, which throws std::bad_alloc.
++    BoundedVector()
++    {
++        this->reserve(N);
++    }
++    BoundedVector(std::initializer_list<T> list) : BoundedVector()
++    {
++        this->insert(this->end(), list);
++    }
++    BoundedVector(const BoundedVector& other) : BoundedVector()
++    {
++        this->insert(this->end(), other.begin(), other.end());
++    }
++    BoundedVector& operator=(const BoundedVector& other)
++    {
++        if (this != &other) {
++            this->clear();
++            this->insert(this->end(), other.begin(), other.end());
++        }
++        return *this;
++    }
++    BoundedVector& operator=(std::initializer_list<T> list)
++    {
++        this->clear();
++        this->insert(this->end(), list);
++        return *this;
++    }
++};
+ 
+ } // namespace se
+ 
+diff --git a/include/se/map/impl/map_impl.hpp b/include/se/map/impl/map_impl.hpp
+index 62ec265..45fb34b 100644
+--- a/include/se/map/impl/map_impl.hpp
++++ b/include/se/map/impl/map_impl.hpp
+@@ -110,13 +110,12 @@ Map<Data<FldT, ColB, IdB>, ResT, BlockSize>::getMinData(const Eigen::Vector3f& p
+ 
+ template<Field FldT, Colour ColB, Id IdB, Res ResT, int BlockSize>
+ template<typename ValidF, typename GetF, Safe SafeB>
+-std::optional<
+-    std::invoke_result_t<GetF, typename Map<Data<FldT, ColB, IdB>, ResT, BlockSize>::DataType>>
+-Map<Data<FldT, ColB, IdB>, ResT, BlockSize>::interp(const Eigen::Vector3f& point_W,
++auto Map<Data<FldT, ColB, IdB>, ResT, BlockSize>::interp(const Eigen::Vector3f& point_W,
+                                                     ValidF valid,
+                                                     GetF get,
+                                                     const Scale desired_scale,
+                                                     Scale* const returned_scale) const
++    -> std::optional<std::invoke_result_t<GetF, DataType>>
+ {
+     Eigen::Vector3f voxel_coord_f;
+     const bool is_inside = pointToVoxel<SafeB>(point_W, voxel_coord_f);
+@@ -170,15 +169,12 @@ Map<Data<FldT, ColB, IdB>, ResT, BlockSize>::interpColour(const Eigen::Vector3f&
+ 
+ template<Field FldT, Colour ColB, Id IdB, Res ResT, int BlockSize>
+ template<typename ValidF, typename GetF, Safe SafeB>
+-std::optional<Eigen::Matrix<
+-    std::invoke_result_t<GetF, typename Map<Data<FldT, ColB, IdB>, ResT, BlockSize>::DataType>,
+-    3,
+-    1>>
+-Map<Data<FldT, ColB, IdB>, ResT, BlockSize>::grad(const Eigen::Vector3f& point_W,
++auto Map<Data<FldT, ColB, IdB>, ResT, BlockSize>::grad(const Eigen::Vector3f& point_W,
+                                                   ValidF valid,
+                                                   GetF get,
+                                                   const Scale desired_scale,
+                                                   Scale* const returned_scale) const
++    -> std::optional<Eigen::Matrix<std::invoke_result_t<GetF, DataType>, 3, 1>>
+ {
+     Eigen::Vector3f voxel_coord_f;
+     const bool is_inside = pointToVoxel<SafeB>(point_W, voxel_coord_f);
+diff --git a/src/common/str_utils.cpp b/src/common/str_utils.cpp
+index c4fad13..84b3f69 100644
+--- a/src/common/str_utils.cpp
++++ b/src/common/str_utils.cpp
+@@ -197,7 +197,7 @@ std::string resolve_relative_path(const std::string& relative_path, const std::s
+ {
+     const stdfs::path relative_path_p(relative_path);
+     if (relative_path_p.is_relative()) {
+-        return base_dir / relative_path_p;
++        return (base_dir / relative_path_p).string();
+     }
+     return relative_path;
+ }
