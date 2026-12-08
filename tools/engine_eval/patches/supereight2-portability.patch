@@ -49,6 +49,18 @@ index affb97d..1b09820 100644
  
  } // namespace se
  
+diff --git a/include/se/image/image.hpp b/include/se/image/image.hpp
+index 0cc3d9f..56ad570 100644
+--- a/include/se/image/image.hpp
++++ b/include/se/image/image.hpp
+@@ -9,6 +9,7 @@
+ #ifndef SE_IMAGE_HPP
+ #define SE_IMAGE_HPP
+ 
++#include <algorithm>
+ #include <cassert>
+ #include <memory>
+ 
 diff --git a/include/se/map/impl/map_impl.hpp b/include/se/map/impl/map_impl.hpp
 index 62ec265..45fb34b 100644
 --- a/include/se/map/impl/map_impl.hpp

@@ -138,6 +138,7 @@ def main():
     ap.add_argument("--crop", default="", help="x0,y0,x1,y1 in output pixels (zoomed detail)")
     ap.add_argument("--zoom", type=float, default=1.0, help="focal length multiplier")
     ap.add_argument("--modes", default="shaded,colour")
+    ap.add_argument("--density", type=float, default=600000, help="surface samples per m2")
     ap.add_argument("--labels", required=True)
     ap.add_argument("--out", required=True)
     ap.add_argument("meshes", nargs="+")
@@ -151,13 +152,22 @@ def main():
         tiles = []
         for path in a.meshes:
             v, vc, f, tex = load_obj(path)
-            pts, nrm, col = samples(v, vc, f, tex, per_m2=250000)
+            pts, nrm, col = samples(v, vc, f, tex, per_m2=a.density)
             img = render(pts, nrm, col, cam_R, cam_t, K, W, H, a.scale, mode == "shaded")
             if a.crop:
                 x0, y0, x1, y1 = [int(t) for t in a.crop.split(",")]
                 img = img[y0:y1, x0:x1]
             tiles.append(img)
         rows.append(tiles)
+    if not a.crop:  # crop every tile to the union of what any tile shows
+        mask = np.zeros(rows[0][0].shape[:2], bool)
+        for tiles in rows:
+            for img in tiles:
+                mask |= img.min(2) < 250
+        ys, xs = np.nonzero(mask)
+        if len(ys):
+            y0, y1, x0, x1 = ys.min(), ys.max() + 1, xs.min(), xs.max() + 1
+            rows = [[img[y0:y1, x0:x1] for img in tiles] for tiles in rows]
     th, tw = rows[0][0].shape[:2]
     pad, top = 4, 18
     canvas = Image.new("RGB", (len(a.meshes) * (tw + pad) + pad, len(rows) * (th + pad + top) + pad), "white")

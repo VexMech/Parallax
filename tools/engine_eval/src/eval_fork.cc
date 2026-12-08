@@ -8,7 +8,7 @@
 // (max_chunks, max_update_chunks, max_update_work) high enough that no frame is rejected.
 //
 // eval_fork --dataset DIR --out PREFIX [--res 0.02] [--clearing 1] [--min-vertices 9]
-//           [--min-depth 0.01] [--max-depth 7] [--min-conf 0] [--incremental 1] [--paging DIR]
+//           [--min-depth 0.01] [--max-depth 7] [--min-conf 0] [--incremental 1] [--paging DIR --resident-mb 64 --backing-mb 1536]
 #include <tango_3d_reconstruction_api.h>
 #include "paging.h"
 #include <glm/glm.hpp>
@@ -76,10 +76,14 @@ int main(int argc, char** argv) {
     Tango3DR_Config_destroy(cfg);
     if (!ctx) { fprintf(stderr, "context create failed\n"); return 1; }
     if (a.count("paging")) {
-        // resident budget in MB (default 64), backing 4 GB, 32768 logical chunks
+        // resident budget (default 64 MB), backing file (default 1.5 GB: MSVC's off_t is 32-bit),
+        // 32768 logical chunks
         uint64_t resident = (uint64_t)(num("resident-mb", 64) * 1048576.0);
-        if (ScannerReconstruction_enablePaging(ctx, a["paging"].c_str(), resident, 4ull << 30, 32768) != TANGO_3DR_SUCCESS) {
-            fprintf(stderr, "enablePaging failed\n");
+        uint64_t backing = (uint64_t)(num("backing-mb", 1536) * 1048576.0);
+        if (ScannerReconstruction_enablePaging(ctx, a["paging"].c_str(), resident, backing, 32768) != TANGO_3DR_SUCCESS) {
+            ScannerReconstruction_PagingStats s;
+            ScannerReconstruction_getPagingStats(ctx, &s);
+            fprintf(stderr, "enablePaging failed (failure %u)\n", s.last_failure);
             return 1;
         }
     }

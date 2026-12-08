@@ -105,7 +105,7 @@ struct Clock {
 // Tiny flat JSON object writer for the run summary.
 struct Json {
     std::vector<std::pair<std::string, std::string>> items;
-    void num(const std::string& k, double x) { char b[64]; snprintf(b, sizeof(b), "%.6g", x); items.emplace_back(k, b); }
+    void num(const std::string& k, double x) { char b[64]; snprintf(b, sizeof(b), "%.10g", x); items.emplace_back(k, b); }
     void str(const std::string& k, const std::string& s) {
         std::string e = "\"";
         for (char ch : s) { if (ch == '\\' || ch == '"') e += '\\'; e += ch; }

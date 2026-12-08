@@ -15,8 +15,9 @@ Android app: nothing in `scanner/` or `common/` is built or changed. Results and
 | `metrics.py` | mesh_stats + compare_meshes numbers, plane noise, flat-surface holes, desk-edge bevel |
 | `render.py` | offscreen side-by-side renders (shaded geometry + colour) from a dataset camera pose |
 | `run_all.py` | the run matrix (engines x voxel sizes x datasets) and the metrics |
+| `report.py` | the markdown tables of docs/ENGINE_COMPARISON.md from the result JSON |
 | `android/` | NDK r28c arm64 compile check of both cores (`build_android.ps1`) |
-| `patches/supereight2-msvc.patch` | three MSVC-only fixes for supereight2 (not needed with GCC/Clang/NDK) |
+| `patches/supereight2-portability.patch` | three Portability fixes for supereight2 (MSVC, and libc++ for image.hpp) (not needed with GCC/Clang/NDK) |
 
 ## Setup (Windows 11, Visual Studio 2026 Community 18 with C++ workload)
 

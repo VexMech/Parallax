@@ -124,8 +124,13 @@ def largest_piece(q, cell=0.04):
     return label[inv] == best
 
 
-def find_planes(v, f, max_planes=6, min_area=0.25, seed=7):
+def find_planes(v, f, max_planes=6, min_area=0.25, seed=7, ywin=None, horizontal_only=False):
     pts, nrm, _ = surface(v, f, 10000, seed)
+    if ywin is not None:
+        keep = (pts[:, 1] >= ywin[0]) & (pts[:, 1] <= ywin[1])
+        if horizontal_only:
+            keep &= np.abs(nrm[:, 1]) > 0.9
+        pts, nrm = pts[keep], nrm[keep]
     rng = np.random.default_rng(seed)
     alive = np.ones(len(pts), bool)
     planes = []
@@ -148,6 +153,9 @@ def find_planes(v, f, max_planes=6, min_area=0.25, seed=7):
         inl = ids[(np.abs((pts[ids] - p0) @ n) < 0.02) & (np.abs(nrm[ids] @ n) > 0.9)]
         c = pts[inl].mean(0)
         n = np.linalg.svd(pts[inl] - c, full_matrices=False)[2][2]
+        if horizontal_only:  # a level top: normal along gravity (y), height = median of inliers
+            n = np.array([0.0, 1.0, 0.0])
+            c = c.copy(); c[1] = np.median(pts[inl, 1])
         inl = ids[(np.abs((pts[ids] - c) @ n) < 0.02) & (np.abs(nrm[ids] @ n) > 0.9)]
         u, w = basis(n)
         q = np.c_[(pts[inl] - c) @ u, (pts[inl] - c) @ w]
@@ -211,11 +219,12 @@ def plane_metrics(pl, pts, nrm, cell=0.01):
     return out
 
 
-def edge_setup(planes):
-    hz = [p for p in planes if p["kind"] == "horizontal"]
-    if len(hz) < 2:
-        return None
-    top = max(hz, key=lambda p: p["height"])
+def edge_setup(planes, top=None):
+    if top is None:
+        hz = [p for p in planes if p["kind"] == "horizontal"]
+        if len(hz) < 2:
+            return None
+        top = max(hz, key=lambda p: p["height"])
     best = None
     for p in planes:
         if p["kind"] != "vertical":
@@ -263,17 +272,29 @@ def main():
     ap.add_argument("--ref", required=True)
     ap.add_argument("--json", required=True)
     ap.add_argument("--edge", action="store_true")
+    ap.add_argument("--edge-top", default="", help="lo,hi: find the top plane of the edge among "
+                    "horizontal surface within this height window (cluttered tops are small)")
     ap.add_argument("--names", default="", help="comma-separated labels for the meshes")
     ap.add_argument("meshes", nargs="+")
     a = ap.parse_args()
     names = a.names.split(",") if a.names else [os.path.basename(m) for m in a.meshes]
     vr, fr = load(a.ref)
     planes = find_planes(vr, fr)
-    edge = edge_setup(planes) if a.edge else None
+    edge = None
+    if a.edge:
+        top = None
+        if a.edge_top:
+            lo, hi = [float(x) for x in a.edge_top.split(",")]
+            tops = find_planes(vr, fr, max_planes=1, min_area=0.03, ywin=(lo, hi), horizontal_only=True)
+            top = tops[0] if tops else None
+        edge = edge_setup(planes, top)
     result = {"ref": a.ref, "planes": [{k: (v.tolist() if isinstance(v, np.ndarray) else v)
                                         for k, v in p.items() if k not in ("eq", "u", "w")} for p in planes],
               "edge": None if edge is None else {"len_m": float(np.linalg.norm(edge["line"][-1] - edge["line"][0])),
-                                                 "top_height": edge["top"]["height"]},
+                                                 "top_height": edge["top"]["height"],
+                                                 "top_area_m2": edge["top"]["ref_area_m2"],
+                                                 "front_n": edge["front"]["n"].tolist(),
+                                                 "start": edge["line"][0].tolist(), "end": edge["line"][-1].tolist()},
               "meshes": {}}
     for name, path in [("tango3dr", a.ref)] + list(zip(names, a.meshes)):
         v, f = (vr, fr) if path == a.ref else load(path)
