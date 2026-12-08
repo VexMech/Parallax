@@ -17,7 +17,7 @@ Android app: nothing in `scanner/` or `common/` is built or changed. Results and
 | `run_all.py` | the run matrix (engines x voxel sizes x datasets) and the metrics |
 | `report.py` | the markdown tables of docs/ENGINE_COMPARISON.md from the result JSON |
 | `android/` | NDK r28c arm64 compile check of both cores (`build_android.ps1`) |
-| `patches/supereight2-portability.patch` | three Portability fixes for supereight2 (MSVC, and libc++ for image.hpp) (not needed with GCC/Clang/NDK) |
+| `patches/supereight2-portability.patch` | four supereight2 fixes: two for MSVC only (`map_impl.hpp` return types, `str_utils.cpp` path conversion), and two that Android needs too (`BoundedVector` reserves its 8 slots; `image.hpp` includes `<algorithm>` for libc++) |
 
 ## Setup (Windows 11, Visual Studio 2026 Community 18 with C++ workload)
 
@@ -26,7 +26,7 @@ powershell -ExecutionPolicy Bypass -File tools\engine_eval\fetch_deps.ps1
 ```
 Clones (source only, pinned commits) into `tools/engine_eval/deps/` (git-ignored):
 supereight2 `eb9260f` (v0.30.0) + its `srl_projection` submodule, CalculatedCausality/3DLiveScanner
-`196d44f`, and the vcpkg ports tree `a06f181`, then applies the supereight2 MSVC patch.
+`196d44f`, and the vcpkg ports tree `a06f181`, then applies the supereight2 portability patch.
 
 Dependencies with the vcpkg that ships with Visual Studio (its own `bootstrap-vcpkg` is not used),
 into `<repo>/build/engine_eval/vcpkg_installed` (outside the CMake source dir: supereight2's

@@ -23,7 +23,7 @@ Get-Repo 'https://github.com/CalculatedCausality/3DLiveScanner.git' 'cc_fork' '1
 # vcpkg ports tree = vcpkg.json's builtin-baseline (the tool itself is the one bundled with Visual Studio)
 Get-Repo 'https://github.com/microsoft/vcpkg.git' 'vcpkg' 'a06f181f28277b10436c3d239af078d6d0c1bc32'
 
-# Portability fixes for supereight2 (MSVC, and libc++ for image.hpp) (see patches/supereight2-portability.patch); harmless for GCC/Clang
+# supereight2 portability fixes (MSVC; libc++ include; BoundedVector reserve), see patches/supereight2-portability.patch
 $se2 = Join-Path $deps 'supereight2'
 git -C $se2 apply --check (Join-Path $PSScriptRoot 'patches\supereight2-portability.patch') 2>$null
 if ($LASTEXITCODE -eq 0) { git -C $se2 apply (Join-Path $PSScriptRoot 'patches\supereight2-portability.patch') }
