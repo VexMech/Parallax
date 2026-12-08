@@ -1,5 +1,5 @@
 {
- "ref": "tools\\engine_eval\\testdata\\ref\\wall_tango.obj",
+ "ref": "tools/engine_eval/testdata/ref/wall_tango.obj",
  "planes": [
   {
    "n": [
@@ -101,7 +101,7 @@
  "edge": null,
  "meshes": {
   "tango3dr": {
-   "obj": "tools\\engine_eval\\testdata\\ref\\wall_tango.obj",
+   "obj": "tools/engine_eval/testdata/ref/wall_tango.obj",
    "triangles": 35783,
    "components": 3,
    "largest_comp": 0.9436,
@@ -154,7 +154,7 @@
    ]
   },
   "fork_2cm": {
-   "obj": "tools\\engine_eval\\out\\wall_fork_2cm.obj",
+   "obj": "tools/engine_eval/out/wall_fork_2cm.obj",
    "triangles": 527454,
    "components": 301,
    "largest_comp": 0.9427,
@@ -216,7 +216,7 @@
    ]
   },
   "fork_15mm": {
-   "obj": "tools\\engine_eval\\out\\wall_fork_15mm.obj",
+   "obj": "tools/engine_eval/out/wall_fork_15mm.obj",
    "triangles": 1029737,
    "components": 533,
    "largest_comp": 0.9418,
@@ -278,7 +278,7 @@
    ]
   },
   "fork_1cm": {
-   "obj": "tools\\engine_eval\\out\\wall_fork_1cm.obj",
+   "obj": "tools/engine_eval/out/wall_fork_1cm.obj",
    "triangles": 2112872,
    "components": 3099,
    "largest_comp": 0.6913,
@@ -340,7 +340,7 @@
    ]
   },
   "se2s_2cm": {
-   "obj": "tools\\engine_eval\\out\\wall_se2s_2cm.obj",
+   "obj": "tools/engine_eval/out/wall_se2s_2cm.obj",
    "triangles": 173461,
    "components": 1101,
    "largest_comp": 0.8729,
@@ -402,7 +402,7 @@
    ]
   },
   "se2s_15mm": {
-   "obj": "tools\\engine_eval\\out\\wall_se2s_15mm.obj",
+   "obj": "tools/engine_eval/out/wall_se2s_15mm.obj",
    "triangles": 365793,
    "components": 2435,
    "largest_comp": 0.8724,
@@ -464,7 +464,7 @@
    ]
   },
   "se2s_15mm_t4": {
-   "obj": "tools\\engine_eval\\out\\wall_se2s_15mm_t4.obj",
+   "obj": "tools/engine_eval/out/wall_se2s_15mm_t4.obj",
    "triangles": 345773,
    "components": 1887,
    "largest_comp": 0.8569,
@@ -526,7 +526,7 @@
    ]
   },
   "se2s_1cm": {
-   "obj": "tools\\engine_eval\\out\\wall_se2s_1cm.obj",
+   "obj": "tools/engine_eval/out/wall_se2s_1cm.obj",
    "triangles": 1003672,
    "components": 6181,
    "largest_comp": 0.8714,
@@ -588,7 +588,7 @@
    ]
   },
   "se2s_1cm_t6": {
-   "obj": "tools\\engine_eval\\out\\wall_se2s_1cm_t6.obj",
+   "obj": "tools/engine_eval/out/wall_se2s_1cm_t6.obj",
    "triangles": 914916,
    "components": 3981,
    "largest_comp": 0.8485,
@@ -650,7 +650,7 @@
    ]
   },
   "se2m_1cm": {
-   "obj": "tools\\engine_eval\\out\\wall_se2m_1cm.obj",
+   "obj": "tools/engine_eval/out/wall_se2m_1cm.obj",
    "triangles": 752583,
    "components": 5168,
    "largest_comp": 0.8882,
@@ -712,7 +712,7 @@
    ]
   },
   "se2m_2cm": {
-   "obj": "tools\\engine_eval\\out\\wall_se2m_2cm.obj",
+   "obj": "tools/engine_eval/out/wall_se2m_2cm.obj",
    "triangles": 173258,
    "components": 1094,
    "largest_comp": 0.8739,
@@ -774,7 +774,7 @@
    ]
   },
   "tango3dr_ai": {
-   "obj": "tools\\engine_eval\\testdata\\ref\\wall_tango_ai.obj",
+   "obj": "tools/engine_eval/testdata/ref/wall_tango_ai.obj",
    "triangles": 41419,
    "components": 3,
    "largest_comp": 0.9072,

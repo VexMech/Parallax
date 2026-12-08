@@ -1,6 +1,6 @@
 {
  "engine": "se2_single",
- "dataset": "tools\\engine_eval\\testdata\\desk.dataset",
+ "dataset": "tools/engine_eval/testdata/desk.dataset",
  "res": 0.01499999966,
  "trunc_factor": 3,
  "max_weight": 100,

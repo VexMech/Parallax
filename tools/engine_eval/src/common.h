@@ -1,5 +1,6 @@
 // Shared harness helpers: welded coloured mesh, PLY + OBJ writers, process memory, timing, JSON.
 #pragma once
+#include <algorithm>
 #include <chrono>
 #include <cstdint>
 #include <cstdio>
@@ -110,6 +111,14 @@ struct Json {
         std::string e = "\"";
         for (char ch : s) { if (ch == '\\' || ch == '"') e += '\\'; e += ch; }
         items.emplace_back(k, e + "\"");
+    }
+    // p50 / p90 / max of per-frame values, as <key>_p50 etc.
+    void stats(const std::string& k, std::vector<double> v) {
+        if (v.empty()) return;
+        std::sort(v.begin(), v.end());
+        num(k + "_p50", v[v.size() / 2]);
+        num(k + "_p90", v[std::min(v.size() - 1, (size_t)(0.9 * v.size()))]);
+        num(k + "_max", v.back());
     }
     bool write(const std::string& path) const {
         FILE* out = fopen(path.c_str(), "w");

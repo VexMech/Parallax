@@ -15,6 +15,7 @@ Android app: nothing in `scanner/` or `common/` is built or changed. Results and
 | `metrics.py` | mesh_stats + compare_meshes numbers, plane noise, flat-surface holes, desk-edge bevel |
 | `render.py` | offscreen side-by-side renders (shaded geometry + colour) from a dataset camera pose |
 | `run_all.py` | the run matrix (engines x voxel sizes x datasets) and the metrics |
+| `run_live.py` | live-path timing: per-frame integration + incremental extraction, both engines at 4/3/2 cm |
 | `report.py` | the markdown tables of docs/ENGINE_COMPARISON.md from the result JSON |
 | `android/` | NDK r28c arm64 compile check of both cores (`build_android.ps1`) |
 | `patches/supereight2-portability.patch` | four supereight2 fixes: two for MSVC only (`map_impl.hpp` return types, `str_utils.cpp` path conversion), and two that Android needs too (`BoundedVector` reserves its 8 slots; `image.hpp` includes `<algorithm>` for libc++) |

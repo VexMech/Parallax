@@ -13,7 +13,7 @@
 // cannot weight a point without a patch; --min-conf drops points below a threshold instead.
 //
 // eval_se2 --dataset DIR --out PREFIX [--res 0.02] [--multi 1] [--trunc 3] [--max-weight 100]
-//          [--min-conf 0] [--near 0.01] [--far 7] [--no-colour 1] [--verbose 1]
+//          [--min-conf 0] [--near 0.01] [--far 7] [--no-colour 1] [--verbose 1] [--incremental 1]
 #include <se/supereight.hpp>
 #include <opencv2/imgcodecs.hpp>
 #include <opencv2/imgproc.hpp>
@@ -109,7 +109,10 @@ int run(std::map<std::string, std::string>& a) {
     int fused = 0, skipped = 0;
     long long points = 0, pixels = 0, collisions = 0, outside = 0;
     double pitch_u = 0, pitch_v = 0;
-    double ms_read = 0, ms_fuse = 0, max_frame_ms = 0;
+    double ms_read = 0, ms_fuse = 0, max_frame_ms = 0, ms_incr = 0;
+    std::vector<double> fuse_ms, incr_ms, live_ms;  // per fused frame
+    const bool incremental = num("incremental", 0) != 0;
+    size_t max_mesh_blocks = 0;
     size_t max_updated = 0;
     for (int i = 0; i < count; ++i) {
         Clock tr;
@@ -178,6 +181,39 @@ int run(std::map<std::string, std::string>& a) {
             integrator.integrateDepth(i, se::Measurements{se::Measurement{depth, depthSensor, T_WS}}, &updated);
         double frame_ms = tf.ms();
         ms_fuse += frame_ms;
+        fuse_ms.push_back(frame_ms);
+        if constexpr (ResT == se::Res::Single) {
+            if (incremental) {
+                // What a live preview would do: re-mesh the blocks integrateDepth reports (all
+                // allocated blocks in the frustum, see its TODO) plus the 7 blocks on their negative
+                // sides, whose boundary cells read them (seams).
+                Clock ti;
+                typedef typename MapType::OctreeType OctreeType;
+                typedef typename OctreeType::BlockType BlockType;
+                const OctreeType& octree = map.getOctree();
+                std::unordered_set<const se::OctantBase*> todo;
+                for (const se::OctantBase* o : updated) {
+                    if (!o->is_block) continue;
+                    const Eigen::Vector3i c = static_cast<const BlockType*>(o)->coord;
+                    for (int dz = 0; dz <= 1; ++dz) for (int dy = 0; dy <= 1; ++dy) for (int dx = 0; dx <= 1; ++dx) {
+                        const Eigen::Vector3i n = c - BlockType::size * Eigen::Vector3i(dx, dy, dz);
+                        if ((n.array() < 0).any()) continue;
+                        const se::OctantBase* b = se::fetcher::block<OctreeType>(n, static_cast<const se::OctantBase*>(octree.getRoot()));
+                        if (b && b->is_block) todo.insert(b);
+                    }
+                }
+                std::vector<const BlockType*> blocks;
+                for (const se::OctantBase* b : todo) blocks.push_back(static_cast<const BlockType*>(b));
+                auto part = se::algorithms::marching_cube_kernel(octree, blocks);
+                double incr = ti.ms();
+                ms_incr += incr;
+                incr_ms.push_back(incr);
+                live_ms.push_back(frame_ms + incr);
+                max_mesh_blocks = std::max(max_mesh_blocks, blocks.size());
+                frame_ms += incr;
+                (void)part;
+            }
+        }
         max_frame_ms = std::max(max_frame_ms, frame_ms);
         max_updated = std::max(max_updated, updated.size());
         fused++;
@@ -230,6 +266,8 @@ int run(std::map<std::string, std::string>& a) {
     j.num("vertices", (double)mesh.vertices()); j.num("triangles", (double)mesh.faces());
     j.num("ms_read", ms_read); j.num("ms_fuse", ms_fuse); j.num("ms_mesh", ms_mesh);
     j.num("max_frame_ms", max_frame_ms); j.num("ms_total", total.ms());
+    j.num("ms_incremental_extract", ms_incr); j.num("max_mesh_blocks_per_frame", (double)max_mesh_blocks);
+    j.stats("fuse_ms", fuse_ms); j.stats("extract_ms", incr_ms); j.stats("live_ms", live_ms);
     j.num("peak_working_set_mb", mem.peak_working_set_mb);
     j.num("peak_private_mb", mem.peak_private_mb);
     j.num("baseline_private_mb", base.peak_private_mb);

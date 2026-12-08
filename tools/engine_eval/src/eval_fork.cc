@@ -92,6 +92,7 @@ int main(int argc, char** argv) {
     int fused = 0, rejected = 0, skipped = 0;
     long long points = 0;
     double ms_read = 0, ms_fuse = 0, ms_incr = 0, max_frame_ms = 0;
+    std::vector<double> fuse_ms, incr_ms, live_ms;  // per fused frame
     size_t max_dirty = 0;
     for (int i = 0; i < count; ++i) {
         Clock tr;
@@ -148,6 +149,8 @@ int main(int argc, char** argv) {
         }
         double incr = ti.ms();
         ms_incr += incr;
+        fuse_ms.push_back(frame_ms);
+        if (incremental) { incr_ms.push_back(incr); live_ms.push_back(frame_ms + incr); }
         max_frame_ms = std::max(max_frame_ms, frame_ms + (incremental ? incr : 0));
         Tango3DR_GridIndexArray_destroy(&idx);
     }
@@ -193,6 +196,7 @@ int main(int argc, char** argv) {
     j.num("vertices", (double)mesh.vertices()); j.num("triangles", (double)mesh.faces());
     j.num("ms_read", ms_read); j.num("ms_fuse", ms_fuse); j.num("ms_mesh", ms_mesh);
     j.num("ms_incremental_extract", ms_incr); j.num("max_frame_ms", max_frame_ms);
+    j.stats("fuse_ms", fuse_ms); j.stats("extract_ms", incr_ms); j.stats("live_ms", live_ms);
     j.num("ms_total", total.ms());
     j.num("chunks", (double)stats.logical_chunks);
     j.num("engine_peak_mb", stats.peak_resident_bytes / 1048576.0);

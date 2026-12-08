@@ -1,6 +1,6 @@
 {
  "engine": "fork",
- "dataset": "tools\\engine_eval\\testdata\\desk.dataset",
+ "dataset": "tools/engine_eval/testdata/desk.dataset",
  "res": 0.015,
  "clearing": 1,
  "frames": 67,

@@ -9,8 +9,9 @@ Both open candidates were replayed with the same 2 saved scans (the frames, pose
 points that Tango3DR fused on the phone) and compared with the app's Tango3DR models of those
 scans.
 
-- **At 2 cm voxels both engines already beat Tango3DR's output** (Tango3DR works at about 2 cm
-  and exports ~4 cm triangles):
+- **Tango3DR ran at 4 cm voxels in these scans** (the app's default resolution setting, 0.04),
+  not 2 cm: its vertices sit on a 4 cm lattice (see Setup).
+- **At 2 cm voxels both engines already beat Tango3DR's output:**
   - 5-15 times more triangles and visibly finer shapes (see the images);
   - flat-surface noise at Tango3DR's level: from 3.8 mm better to 2.5 mm worse on the cleanest
     regions;
@@ -27,19 +28,32 @@ scans.
   supereight2's projective update has no such gaps. With the truncation band kept at about 6 cm
   (4 voxels at 1.5 cm, 6 at 1 cm), it misses 0.46, then 0.33, then 0.23 m², at the 2 cm noise
   level. A wider band rounds edges, the usual TSDF trade-off.
-- **Recommendation: build on supereight2's core** (single-resolution colour TSDF, 1-1.5 cm voxels,
-  a band of about 6 cm, to be tuned on the phone bench), behind a Tango3DR-shaped adapter.
+- **Live scanning speed** (integration plus incremental mesh extraction per frame; PC, single
+  thread):
+  - The **fork can't keep up live** with the app's space clearing on: 96-147 ms median per frame
+    even at 4 cm, so an estimated 190-440 ms on the phone, where Tango3DR takes 19-40 ms.
+  - **supereight2 can**: 8-12 ms median at 4 cm, 13-19 ms at 3 cm, 27-33 ms at 2 cm. That is an
+    estimated 16-100 ms single-threaded on the phone, and its loops are OpenMP-parallel.
+  - See [Live path vs rebuild after the scan](#live-path-vs-rebuild-after-the-scan).
+- **Recommendation: one engine, two tiers: supereight2 for both.**
+  - Live: 3 cm (or 2 cm once OpenMP timing is confirmed on the phone).
+  - After the scan: a high-quality rebuild from the saved dataset at 1-1.5 cm with a ~6 cm band,
+    the way Undo and the AI rebuild already re-fuse datasets. Settings are tuned on the phone
+    bench.
+  - Both tiers sit behind a Tango3DR-shaped adapter.
 
   Reuse from the fork:
   - the Tango3DR C-API adapter layer;
   - its paging design;
   - its texturing code, for the later texturing task.
 
-  Estimated effort: **3 to 4 weeks**. Main risks: memory (supereight2 has no paging) and four
-  small patches to carry (confidence weights, the changed-block list, two portability fixes).
-- **Fallback if 2 cm is enough:** the fork's core is the quickest replacement, 1-2 weeks: it
-  already is the Tango3DR API, with confidence weights, incremental meshing and disk paging.
-  Details in [Recommendation](#recommendation).
+  Estimated effort: **3 to 4 weeks**. It can land in two stages: the post-scan rebuild first,
+  with Tango3DR kept live meanwhile, then the live tier. Main risks: memory (supereight2 has no
+  paging) and four small patches to carry (confidence weights, the changed-block list, two
+  portability fixes).
+- **The fork is not a fallback for the live path.** At best it could serve as a 2 cm post-scan
+  rebuild, where supereight2 is also better below 2 cm. Details in
+  [Recommendation](#recommendation).
 
 ## Setup
 
@@ -47,6 +61,7 @@ scans.
 |---|---|
 | Datasets (PC copies in the git-ignored `tools/engine_eval/testdata/`) | `scans/20261206_step5/20261206_175835.dataset`: "desk", a chest of drawers on a floor, 67 frames, 866,981 ARCore points. `scans/20261206_step5/wall_20261206_1846.dataset`: "wall", posters, a door with a backpack and a cap on hooks, 135 frames, 1,560,528 points. These are the only `*.dataset` folders under `scans/`. `20261206_merged45/check5_dataset_ai_off` was made from a dataset that stayed on the phone (its logcat names `20261206_184630.dataset`; neither PC dataset aligns with that model), so it was not used. |
 | Reference | The app's Tango3DR models of the same datasets: `desk_off` and `wall_off` (AI depth off), plus `desk_on` and `wall_on` (AI depth on) for information. |
+| Tango3DR's voxel size | **4 cm** in these models: the app's resolution setting defaults to 0.04 (`AbstractActivity.getResolution`), and the models' vertices sit on a 4 cm lattice offset by half a voxel. Measured on y, which the export rotation leaves alone: 73-75 % of y values lie within 0.5 mm of odd multiples of 2 cm, and 1 % within 0.5 mm of multiples of 4 cm. The fork's 2 cm mesh, for comparison, has 41 % on the 2 cm lattice. Its triangles have a median edge of 4.1 cm. |
 | Replay | Per frame, as `Reconstruction::Undo` does: the `.pcl` points (COLOR_CAMERA frame, 4th value = ARCore confidence), the COLOR_CAMERA pose from `.mat`, the per-frame intrinsics from `.tms`, and the JPEG. The readers in `tools/engine_eval/src/dataset.h` mirror `common/data/dataset.cc`. Frames without `.mat` or `.pcl` are skipped, as in Undo (none were missing). The app's defaults are used: depth 0.01-7 m, space clearing on, `min_num_vertices` 9, distortion off. |
 | Fork core | CalculatedCausality/3DLiveScanner `196d44f` (2026-10-11), `reconstruction/core.cc` through its Tango3DR C API. `updateFromPointCloud` gets the full 1080x1920 JPEG as RGB (the app gives Tango3DR a 360x640 NV21 copy) and the points with their confidence as weight. Fork-only limits are set to the maxima its setters accept (`max_chunks` 4096, `max_update_chunks` 1024, `max_update_work` 64M); no frame was rejected. The mesh is all segments' `extractMeshSegment` results, welded at seams. |
 | supereight2 | ethz-mrl/supereight2 `eb9260f` (v0.30.0) with srl_projection `386027a`, TSDF + colour, single- and multi-resolution, block size 8. supereight2 integrates depth **images**. The `.pcl` points are ARCore's 160x90 depth samples, so the harness rebuilds that image losslessly: it fits the sample grid per frame (14.45 x 12.0 colour pixels; 866,981 points became 866,981 depth pixels with 0 collisions). The rebuilt image has the colour camera's pose; the colour is the full JPEG with the per-frame intrinsics. Truncation is 3 voxels (= the fork's fixed 3h), plus runs with the band kept at 6 cm at the smaller voxel sizes; `max_weight` 100. |
@@ -79,7 +94,10 @@ the differences come from the engines):
   line to the surface; it includes the top's real overhang, so compare it between meshes only.
 - **Memory**: the process's peak private bytes, plus the engine's own volume (fork: peak resident
   chunks × 96 KB; supereight2: blocks × block size, not counting octree nodes).
-- **Time**: information only. A repeat of the same run varied by up to 40 % on this machine.
+- **Time**: for the whole replay it is information only (the rebuild after the scan may be
+  slow). The live path (per-frame integration plus incremental extraction) is measured
+  separately and does decide; see [Live path vs rebuild after the scan](#live-path-vs-rebuild-after-the-scan).
+  A repeat of the same run varied by up to 40 % on this machine.
 
 ## Results
 
@@ -230,7 +248,7 @@ On wall P6 every engine mesh shows 25-31 mm RMS, against 11.7 mm for Tango3DR. T
 inspected; most likely the region holds two nearby layers (something in front of the wall) that
 Tango3DR's 4 cm triangles merge.
 
-### Memory and time (PC, information; time does not decide)
+### Memory and whole-replay time (PC; the live path is measured separately)
 
 | dataset | config | frames fused | triangles | fuse s | mesh s | engine MB | process peak MB |
 |---|---|---:|---:|---:|---:|---:|---:|
@@ -310,6 +328,87 @@ Fork paging, wall at 1 cm (`--paging`, 64 MB resident budget): the engine's resi
   surface with similar noise. Both candidates must keep AI points but weight them lower, see
   [Confidence and AI weights](#confidence-and-ai-weights).
 
+## Live path vs rebuild after the scan
+
+Speed matters while scanning and not after it. Live, each fused frame must be integrated and the
+changed parts of the preview mesh re-extracted fast enough to keep the app's rate. After the scan,
+a slower, finer rebuild from the saved dataset is fine.
+
+**Today's live budget** (phone logs of steps 4+5):
+- The app fuses about 6.8 depth frames/s.
+- The whole frame job takes 24-46 ms median (`3DScanJob` lines in `scans/20261206_merged45/logcat_*.txt`).
+- Tango3DR's update is 19-40 ms median of that (p90 27-53 ms), at 4 cm voxels.
+- To keep 6.8 frames/s, a new engine must stay well under about 140 ms per frame on the phone,
+  and near Tango3DR's 20-40 ms to keep the preview as responsive as today.
+
+**Measured on the PC** (`python tools/engine_eval/run_live.py`; `--incremental 1`; single thread
+for both engines; per fused frame; `docs/engine_comparison/results/live/`). "live" = integration
+plus extraction.
+- Fork: every segment `updateFromPointCloud` reports is re-extracted after each frame.
+- supereight2: the blocks `integrateDepth` reports, plus their negative-side neighbours (seams),
+  are meshed with `marching_cube_kernel`. Its integration time includes the depth-image rebuild.
+
+| dataset | config | triangles | integrate ms p50 / p90 | extract ms p50 / p90 | live ms p50 / p90 / max |
+|---|---|---:|---:|---:|---:|
+| desk | fork 4 cm | 40210 | 136.3 / 168.2 | 5.7 / 10.4 | 142.5 / 174.9 / 298.4 |
+| desk | fork 3 cm | 69272 | 111.4 / 161.8 | 8.0 / 11.5 | 120.6 / 169.1 / 211.7 |
+| desk | fork 2 cm | 152481 | 130.4 / 191.9 | 13.7 / 19.9 | 146.6 / 205.0 / 248.4 |
+| desk | fork 2 cm, clearing off | 233155 | 43.9 / 49.6 | 17.6 / 27.1 | 62.8 / 75.7 / 87.2 |
+| desk | se2 4 cm | 10525 | 4.1 / 5.2 | 7.4 / 10.7 | 11.8 / 15.0 / 22.2 |
+| desk | se2 3 cm | 19877 | 5.3 / 6.8 | 13.0 / 19.7 | 18.8 / 26.5 / 30.9 |
+| desk | se2 2 cm | 48942 | 8.5 / 10.4 | 24.0 / 34.3 | 32.7 / 45.7 / 52.2 |
+| wall | fork 4 cm | 121298 | 89.6 / 129.7 | 4.9 / 8.8 | 96.3 / 137.2 / 179.6 |
+| wall | fork 3 cm | 222087 | 99.3 / 183.0 | 7.6 / 14.5 | 106.9 / 196.1 / 409.4 |
+| wall | fork 2 cm | 527454 | 112.5 / 152.9 | 12.4 / 21.6 | 125.4 / 177.8 / 296.5 |
+| wall | fork 2 cm, clearing off | 608946 | 40.1 / 50.8 | 11.8 / 25.4 | 54.1 / 70.1 / 94.2 |
+| wall | se2 4 cm | 34372 | 3.4 / 4.6 | 4.9 / 10.1 | 8.3 / 14.3 / 21.1 |
+| wall | se2 3 cm | 66203 | 4.5 / 6.3 | 8.3 / 16.5 | 12.9 / 23.2 / 32.7 |
+| wall | se2 2 cm | 173461 | 7.0 / 11.0 | 20.4 / 39.8 | 27.3 / 50.3 / 76.6 |
+
+**Phone factor (an estimate, not measured).**
+- The PC is an i5-11400F (Rocket Lake, up to 4.4 GHz). The S20 FE's big core is a Cortex-A77 at
+  2.84 GHz (Snapdragon 865). Public single-core benchmark scores put the desktop core roughly 1.8×
+  faster.
+- With ARCore, rendering and the dataset writer sharing the phone, **2-3×** is a fair budget
+  factor.
+- An NDK build of the harness run on the phone would replace this estimate; that is the first
+  bench step.
+
+**Verdict.**
+- **The fork can't keep up live.** With the app's space clearing (on by default), every ray is
+  walked from the camera to the surface. Integration alone is 90-136 ms median per frame on the
+  PC at any voxel size from 4 to 2 cm, and live (with extraction) 96-147 ms. That is about
+  190-440 ms on the phone (2.3-5 frames/s, against 6.8 today), and the fork is single-threaded
+  by design (transactional, serial).
+- Without clearing, the fork's 2 cm live cost is 54-63 ms median (about 110-190 ms on the phone):
+  borderline, and it loses the clearing of moved objects.
+- **supereight2 keeps up.** Single-threaded estimates for the phone:
+  - 4 cm: 16-36 ms median, Tango3DR's level;
+  - 3 cm: 26-57 ms;
+  - 2 cm: 55-100 ms median, with p90 up to 150 ms.
+
+  Its updater and marching-cubes loops are OpenMP-parallel (not measured here: MSVC), so 2 cm
+  live is plausible on the phone's 4 big cores.
+- Most of supereight2's live time is mesh extraction. The reason: `integrateDepth` reports every
+  allocated block in the frustum, not only the changed ones (an upstream TODO). Filtering the
+  changed blocks in the adapter would cut it.
+- **The rebuild after the scan is affordable at fine voxels.** supereight2 on the wall (135
+  frames) on the PC:
+  - 1.5 cm with a 4-voxel band: 2.5 s to fuse and 0.46 s to mesh;
+  - 1 cm with a 6-voxel band: 3.7 s and 1.1 s.
+
+  That is roughly 6-15 s single-threaded on the phone, next to the AI rebuild's 24-44 s.
+  Multi-resolution or all frames (not only fused ones) also fit in that budget.
+
+**Two tiers, one engine.** supereight2 can serve both tiers with different settings:
+- live at 3 cm (2 cm if OpenMP delivers on the phone), with a 3-voxel band;
+- after the scan, a rebuild at 1-1.5 cm with a ~6 cm band from the saved dataset. This uses the
+  same path the app uses for Undo and AI depth, which already re-fuse a dataset frame by frame.
+
+A combination with the fork brings nothing: it is slower live and worse below 2 cm. The only
+combination worth considering is temporary: keep Tango3DR live while the supereight2 rebuild
+lands first.
+
 ## Android feasibility (PC-side check)
 
 `tools/engine_eval/android/build_android.ps1`: NDK r28c (28.2.13676358), arm64-v8a, android-26,
@@ -374,21 +473,31 @@ the in-app licences, as for the other bundled libraries. Nothing is copyleft or 
 
 ## Recommendation
 
-**Build the new engine on supereight2's single-resolution colour TSDF**, at 1-1.5 cm voxels with
-a truncation band of about 6 cm (4 voxels at 1.5 cm), wrapped in the Tango3DR-shaped C API the
-app already calls. Settle the voxel size and band on the phone replay bench; this test favours
-1.5 cm / 4 voxels as the balance of detail, noise, holes and memory.
+**Build the new engine on supereight2's single-resolution colour TSDF and use it in two tiers**,
+wrapped in the Tango3DR-shaped C API the app already calls:
 
-Why, quality first:
+| tier | when | setting (to tune on the phone bench) | cost |
+|---|---|---|---|
+| live preview | every fused frame while scanning | 3 cm, 3-voxel band (2 cm if OpenMP delivers on the phone) | PC 13-19 ms/frame single thread → est. 26-57 ms phone; Tango3DR today 19-40 ms at 4 cm |
+| final model | after the scan, from the saved dataset (like Undo / AI rebuild) | 1.5 cm, 4-voxel band (≈6 cm); 1 cm with 6 voxels as the "best" option | PC 3-5 s for 135 frames → est. 6-15 s phone |
 
-- Going below Tango3DR's ~2 cm effective resolution is the point of the replacement, and below
-  2 cm supereight2 holds up while the fork degrades:
+This test favours 1.5 cm / 4 voxels for the final model, as the balance of detail, noise, holes
+and memory. One engine for both tiers means one adapter, one set of patches, and a preview that
+looks like the final model, only coarser.
+
+Why supereight2, quality first:
+
+- Going below Tango3DR's 4 cm voxels is the point of the replacement. Both engines manage it at
+  2 cm, but below 2 cm supereight2 holds up while the fork degrades:
   - Tango3DR's wall surface missing: 0.33 m² (1.5 cm) and 0.23 m² (1 cm), against 1.34 and
     2.47 m² for the fork;
   - flat-region noise at the 2 cm level (wall P1 13.1 mm, P3 9.0 mm at 1.5 cm / 4 voxels);
   - wall holes 1.2-5.4 % in P1-P3, against 3.6-11.5 % for fork 1.5 cm.
 - At 2 cm the two engines are close: the fork is smoother, with fewer open edges and the
   sharpest edge measured; supereight2 misses less of the wall.
+- **Live speed rules the fork out for scanning.** With the app's space clearing it needs
+  96-147 ms per frame on the PC (est. 190-440 ms on the phone, at most about 5 frames/s against
+  6.8 today), single-threaded by design. supereight2 needs 8-33 ms at 4-2 cm.
 - Fixing the fork below 2 cm means changing its ray splatting into a footprint-sized or
   projective update, which is supereight2's design; the fork's core would then need the full
   host and device validation again.
@@ -415,6 +524,10 @@ What to reuse from the fork:
 3. **`texturing.cc` and `dataset_texturing.cc`** as the starting point of the later texturing
    task.
 
+Suggested order: build the adapter and the **post-scan rebuild** first, keep Tango3DR live
+meanwhile, and compare the final models on the replay bench. Then switch the **live preview** to
+the 3 cm tier once its phone timing is measured. Each stage can ship on its own.
+
 ### Estimated effort (one developer, about 3-4 weeks)
 
 | work | days |
@@ -432,10 +545,11 @@ What to reuse from the fork:
 - **Memory on long scans** until paging exists. Wall blocks: 77 MB at 1 cm, 34 MB at 1.5 cm,
   plus the mesh. A first release can cap the scan volume, or fall back to 2 cm voxels for large
   scans.
-- **Speed on the phone is unmeasured.** On the PC, single-threaded, supereight2 fused a wall
-  frame in about 21 ms at 1 cm (2.9 s for 135 frames) and the fork in about 160 ms (22.0 s).
-  With OpenMP on the phone's 8 cores it should fit the live rate, but this must be measured on
-  the bench.
+- **Live speed on the phone is estimated, not measured.** The estimate uses a 2-3× factor on
+  single-thread PC times, and the live tier's figures assume it holds. If it doesn't, the live
+  tier drops to 4 cm (PC 8-12 ms/frame, Tango3DR's resolution) while the final model keeps its
+  quality. supereight2's extraction re-meshes every frustum block until the changed-block filter
+  exists. First bench step: the NDK build of this harness on the phone.
 - **Carrying patches** to supereight2: weights, changed-block list, the 2 portability fixes.
   Keep them small and offer them upstream.
 - **1 cm is near ARCore's noise floor.** Real detail gains over 2 cm are modest. The texture and
@@ -446,7 +560,7 @@ What to reuse from the fork:
 - **No phone validation in this step.** The fork's authors found their core passed host tests
   but failed real moving scans; the same can happen here, so the replay bench is the gate.
 
-**Alternative if 2 cm is enough: the fork's core at 2 cm** is the shortest path.
+**Where the fork could still fit: a 2 cm post-scan rebuild only.**
 
 - It is already the Tango3DR API.
 - It builds unchanged for arm64, weights points by confidence, meshes incrementally and pages to
@@ -454,9 +568,10 @@ What to reuse from the fork:
 - At 2 cm it gave the most closed meshes and the sharpest edge of this test, clearly better than
   Tango3DR's output.
 
-It would replace Tango3DR within about 1-2 weeks of integration and bench work, but it stops at
-2 cm. It is single-threaded (about 125 ms per wall frame at 2 cm on the PC) and its authors call
-it experimental.
+As a rebuild after the scan, with Tango3DR kept live, it would take about 1-2 weeks of
+integration and bench work. It cannot be the live engine: 96-147 ms per frame on the PC with the
+app's space clearing, single-threaded. It stops at 2 cm, and its authors call it experimental.
+It is a stopgap at most, not the recommended path.
 
 ## Reproduce
 
