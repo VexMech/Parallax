@@ -1,0 +1,92 @@
+# Parallax engine
+
+Parallax's own 3D reconstruction engine: depth and colour frames in, a coloured triangle mesh out.
+It is one small C++17 library for both uses, the live preview (4 cm voxels) and the finer rebuild after
+the scan (2 to 1.5 cm). Only the voxel size differs. It is meant to replace Google's closed Tango3DR library.
+
+**Status: part 1.** The library, its tests and the comparison are done; the app does not use it yet.
+Measured results: [docs/engine_own/RESULTS.md](../docs/engine_own/RESULTS.md).
+
+## Use
+
+```cpp
+#include "engine.h"
+
+parallax::Settings settings;
+settings.voxel = 0.04f;
+parallax::Engine engine(settings);
+
+// every frame (fusing thread)
+parallax::DepthMap depth = parallax::DepthFromPoints(points, count, camera);  // ARCore points, w = confidence
+engine.Integrate(depth, colour, camera_to_world);
+
+// preview (may be another thread)
+for (const parallax::BlockIndex& block : engine.TakeChangedBlocks())
+    show(block, engine.MeshBlock(block));
+
+// after the scan
+parallax::Mesh model = engine.FullMesh();  // small floating pieces left out
+```
+
+AI depth: integrate it as a second frame with the same pose and lower weights.
+
+## How it works
+
+- **Map**: a hash table of 8x8x8 voxel blocks, created where depth is seen, so the scan can grow in any
+  direction. This replaces supereight2's octree, whose size has to be fixed at the start.
+- **Fusing**: each voxel in view is projected into the depth image and averages in its distance to the
+  measured surface, weighted by the depth's confidence. Voxels the camera sees through move back to
+  "empty", so things that moved disappear.
+- **Mesh**: marching cubes, one block at a time. Only blocks whose surface changed are reported. Blocks
+  share identical border vertices, so there are no cracks.
+- **Threads**: every method can be called from any thread. Meshing holds the lock only while it copies a block.
+
+| file | what |
+|---|---|
+| `engine.h` | the whole API |
+| `engine.cc` | fusing |
+| `mesh.cc`, `mc_table.h` | meshing |
+| `depth_points.cc` | points of a depth image back into that image |
+| `block.h` | storage of one block (internal) |
+| `tests/engine_test.cc` | tests on synthetic scenes |
+
+The only dependency is GLM, already in `third_party/`. No Eigen, OpenCV, TBB or OpenMP.
+
+## Build and test
+
+```powershell
+powershell -ExecutionPolicy Bypass -File engine\build.ps1
+```
+
+This builds with Visual Studio's tools into `build\engine` and runs the tests. If the packages of
+[tools/engine_eval](../tools/engine_eval/README.md) are installed, it also builds the dataset replay.
+Phone timing: `tools\engine_eval\android\run_parallax.ps1`.
+
+## Origin and licence
+
+Based on [supereight2](https://github.com/ethz-mrl/supereight2) `eb9260f` (BSD-3-Clause, Smart Robotics
+Lab and contributors): the block allocation, the voxel update and marching cubes are adapted from it.
+Its copyright lines stay in the files, its licence text is in [NOTICE.txt](../NOTICE.txt), and `engine/`
+is under the same licence.
+
+Changed on purpose:
+
+- hash table instead of octree
+- depth weights
+- a cap of 20 on a voxel's weight, so moved things clear sooner
+- a band of at least 8 cm around the surface, because of ARCore's noise
+- corners hidden behind a surface no longer cut holes into it
+- changed-block tracking, shared vertices and normals
+
+## Next parts
+
+1. **Rebuild after the scan.** Use the engine in `Reconstruction::Undo` and `ai_rebuild.cc`, which already
+   replay the saved dataset. Start at 2 cm: finer showed no gain. Check the models on the phone.
+2. **Live preview.** Use it in `TangoScan::Update`, with meshing on its own thread. Measure the frame rate in
+   the real app, then decide between 4, 3 and 2 cm.
+3. **Texturing.** Tango3DR also makes the textures. Write our own, starting from the Apache-2.0 texturer
+   of the CalculatedCausality fork, which works on any mesh plus the dataset's pictures.
+4. **Remove Tango3DR** once nothing calls it.
+
+From the end of part 1 to the end of part 2, the app has both engines in its code. They are never used
+for the same job, and the user sees no choice.

@@ -1,0 +1,4 @@
+tools/engine_eval/testdata/room.dataset: 36 left-out frames, 420630 depth pixels, 36507 relief windows
+  room_heldout_04.obj                      near1 0.244 near2 0.456 near5 0.766 median 19.2 mm | relief corr 0.523 gain 0.35 left 5.25 of 6.08 mm
+  room_heldout_02.obj                      near1 0.255 near2 0.471 near5 0.769 median 18.4 mm | relief corr 0.580 gain 0.44 left 5.07 of 6.08 mm
+  room_heldout_015.obj                     near1 0.255 near2 0.472 near5 0.770 median 18.4 mm | relief corr 0.580 gain 0.46 left 5.13 of 6.08 mm

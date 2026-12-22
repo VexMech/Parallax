@@ -1,0 +1,5 @@
+tools/engine_eval/testdata/wall.dataset: 12 left-out frames, 134316 depth pixels, 14466 relief windows
+  wall_tango.obj                     near1 0.325 near2 0.550 near5 0.871 median 15.7 mm | relief corr 0.477 gain 0.27 left 3.63 of 4.11 mm
+  wall_heldout12_04.obj                     near1 0.243 near2 0.417 near5 0.711 median 20.0 mm | relief corr 0.378 gain 0.30 left 4.15 of 4.11 mm
+  wall_heldout12_02.obj                     near1 0.249 near2 0.430 near5 0.726 median 19.5 mm | relief corr 0.380 gain 0.40 left 4.68 of 4.11 mm
+  wall_heldout12_015.obj                    near1 0.250 near2 0.433 near5 0.728 median 19.5 mm | relief corr 0.400 gain 0.43 left 4.69 of 4.11 mm

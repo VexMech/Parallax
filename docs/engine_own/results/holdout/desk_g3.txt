@@ -1,0 +1,5 @@
+tools/engine_eval/testdata/desk.dataset: 6 left-out frames, 78656 depth pixels, 8402 relief windows
+  desk_tango.obj                     near1 0.353 near2 0.595 near5 0.871 median 14.2 mm | relief corr 0.599 gain 0.34 left 5.26 of 6.56 mm
+  desk_heldout12_04.obj                     near1 0.323 near2 0.550 near5 0.809 median 14.5 mm | relief corr 0.595 gain 0.39 left 5.30 of 6.56 mm
+  desk_heldout12_02.obj                     near1 0.346 near2 0.575 near5 0.820 median 13.5 mm | relief corr 0.667 gain 0.50 left 4.91 of 6.56 mm
+  desk_heldout12_015.obj                    near1 0.350 near2 0.577 near5 0.825 median 13.4 mm | relief corr 0.667 gain 0.51 left 4.94 of 6.56 mm
