@@ -1,0 +1,122 @@
+// Parallax's own 3D reconstruction engine: depth + colour frames in, triangle mesh out.
+//
+// The space is a hash map of 8x8x8 voxel blocks that grows wherever depth is seen. Every voxel holds
+// a truncated signed distance to the surface (TSDF), a weight and a colour. The same code runs the
+// live preview (about 4 cm voxels) and the finer rebuild after the scan (about 1.5 cm).
+//
+// Threads: every public method may be called from any thread. MeshBlock() holds the lock only while
+// it copies a block, so a mesh thread never holds up Integrate() for longer than that.
+//
+// Derived from supereight2 (https://github.com/ethz-mrl/supereight2), see NOTICE.txt.
+// SPDX-FileCopyrightText: 2016-2019 Emanuele Vespa
+// SPDX-FileCopyrightText: 2020-2024 Smart Robotics Lab, Imperial College London, Technical University of Munich
+// SPDX-FileCopyrightText: 2020-2021 Nils Funk
+// SPDX-FileCopyrightText: 2021-2024 Sotiris Papatheodorou
+// SPDX-FileCopyrightText: 2026 Parallax contributors
+// SPDX-License-Identifier: BSD-3-Clause
+#pragma once
+#include <cstddef>
+#include <cstdint>
+#include <memory>
+#include <mutex>
+#include <unordered_map>
+#include <unordered_set>
+#include <vector>
+
+#include <glm/glm.hpp>
+
+namespace parallax {
+
+struct Settings {
+    float voxel = 0.04f;        // voxel size (m)
+    float truncation = 0;       // half-width of the band around the surface that is stored (m);
+                                // 0 = 3 voxels, but at least 8 cm because of ARCore's depth noise
+    float min_depth = 0.01f;    // depth outside this range is ignored (m)
+    float max_depth = 7.0f;
+    float max_weight = 20.0f;   // cap of a voxel's weight: lower forgets moved things sooner
+};
+
+// Pinhole camera in pixels: u = fx * x / z + cx. Camera axes: x right, y down, z forward.
+struct Camera {
+    float fx = 0, fy = 0, cx = 0, cy = 0;
+};
+
+struct DepthMap {
+    Camera camera;
+    int width = 0, height = 0;
+    std::vector<float> depth;   // metres along z; 0 = no depth
+    std::vector<float> weight;  // how much each depth counts (ARCore's confidence, 0..1)
+};
+
+// A view of the caller's pixels, only read during Integrate(). data == nullptr: no colour.
+struct ColourImage {
+    Camera camera;
+    const uint8_t* data = nullptr;  // first pixel of the top row; bytes r, g, b, ...
+    int width = 0, height = 0;
+    int stride = 0;                 // bytes from one row to the next one down (negative: bottom-up image)
+    int pixel_bytes = 3;
+};
+
+struct Mesh {
+    std::vector<glm::vec3> vertices;    // world frame (m)
+    std::vector<glm::vec3> normals;     // unit length, pointing out of the surface
+    std::vector<glm::u8vec4> colours;   // r, g, b; a = 0: this surface was never seen by the colour image
+    std::vector<glm::uvec3> triangles;  // counter-clockwise seen from outside
+};
+
+using BlockIndex = glm::ivec3;
+struct BlockHash {
+    size_t operator()(const BlockIndex& b) const {
+        return (size_t)b.x * 73856093u ^ (size_t)b.y * 19349669u ^ (size_t)b.z * 83492791u;
+    }
+};
+
+// Turns the points of one depth image (x, y, z in the camera frame, w = weight) back into that image.
+// The points must be samples of one regular pixel grid, as ARCore's depth and the AI depth are;
+// integrate them as two frames, not mixed. `camera` is the camera the points were made with, at any
+// resolution. Points of no regular grid still work, but may lose points that share a pixel.
+DepthMap DepthFromPoints(const glm::vec4* points, size_t count, const Camera& camera);
+
+class Engine {
+public:
+    explicit Engine(const Settings& settings);
+    ~Engine();
+
+    // Fuses one frame. Depth and colour share the pose (camera to world), as ARCore's do. Also clears
+    // space: voxels the camera sees through move back towards "empty".
+    void Integrate(const DepthMap& depth, const ColourImage& colour, const glm::mat4& camera_to_world);
+
+    // Blocks whose mesh may have changed since the last call. Re-meshing exactly these keeps the
+    // whole surface free of cracks. A block's mesh can become empty.
+    std::vector<BlockIndex> TakeChangedBlocks();
+
+    // The surface inside one block. Vertices on a border shared with the next block are identical.
+    Mesh MeshBlock(const BlockIndex& index) const;
+
+    // Everything as one mesh with shared vertices; connected pieces smaller than min_piece_area (m2)
+    // are left out.
+    Mesh FullMesh(float min_piece_area = 0.005f) const;
+
+    void Clear();
+
+    size_t BlockCount() const;
+    size_t MemoryBytes() const;
+
+    static constexpr int kSide = 8;  // voxels per block edge
+
+private:
+    struct Block;
+    struct Samples;
+    Block* Find(const BlockIndex& index) const;
+    void Allocate(const DepthMap& depth, const glm::mat4& camera_to_world);
+    void Update(Block& block, const DepthMap& depth, const ColourImage& colour, const glm::mat4& world_to_camera);
+    bool CopySamples(const BlockIndex& index, Samples& out) const;
+    static void Extract(const Samples& samples, float voxel, Mesh& mesh, std::vector<uint64_t>* edge_ids);
+
+    const Settings settings_;
+    mutable std::mutex mutex_;  // guards everything below
+    std::unordered_map<BlockIndex, std::unique_ptr<Block>, BlockHash> blocks_;
+    std::unordered_set<BlockIndex, BlockHash> changed_;
+};
+
+}  // namespace parallax
