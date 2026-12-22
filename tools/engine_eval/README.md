@@ -10,11 +10,14 @@ Android app: nothing in `scanner/` or `common/` is built or changed. Results and
 | `src/dataset.h` | read-only dataset reader, mirrors `common/data/dataset.cc` (state, .tms, .mat, .pcl, rotation.txt) |
 | `src/eval_fork.cc` | CalculatedCausality fork's open core (`reconstruction/core.cc`, Tango3DR C API), replayed as `Reconstruction::Undo` does |
 | `src/eval_se2.cc` | supereight2 colour TSDF, single or multi-res; the `.pcl` points rebuilt into ARCore's depth image |
+| `src/eval_parallax.cc` | Parallax's own engine ([`engine/`](../../engine/README.md)), PC and phone: same replay and outputs, `--live 1` for per-frame times. Built by `engine/build.ps1` |
+| `src/holdout.cc` | is the detail in a mesh real? Compares meshes with depth frames left out of the fusion (`eval_parallax --hold-out 8`) |
 | `src/common.h` | welded mesh, PLY + OBJ (vertex colour) writers in the app's export frame, memory, timing |
 | `src/compat/unistd.h` | Windows stand-in for the fork's POSIX paging calls (Windows build only) |
 | `metrics.py` | mesh_stats + compare_meshes numbers, plane noise, flat-surface holes, desk-edge bevel |
 | `render.py` | offscreen side-by-side renders (shaded geometry + colour) from a dataset camera pose |
 | `run_all.py` | the quality runs and their metrics: `--set sweep` (fork weight threshold) and `--set main` (equal-band matrix) |
+| `android/run_parallax.ps1` | builds `eval_parallax` for arm64, times it on a phone in `/data/local/tmp/parallax_engine` and removes it again |
 | `run_live.py` | live-path timing: per-frame integration + incremental extraction (welded, with normals), both engines, 4/3/2 cm, desk/wall/room, fixed 64 m map for supereight2 |
 | `report.py` | the markdown tables of docs/ENGINE_COMPARISON.md from the result JSON |
 | `android/` | NDK r28c arm64 compile check of both cores (`build_android.ps1`) |
@@ -60,6 +63,7 @@ renders) to `testdata/ref/<name>_tango.obj` (`<name>_tango_ai.obj` for the AI-de
 python tools\engine_eval\run_all.py --set sweep  # fork weight threshold sweep, then metrics
 python tools\engine_eval\run_all.py --set main   # equal-band quality matrix, then metrics
 python tools\engine_eval\run_all.py --set main --skip-runs   # metrics only
+python tools\engine_eval\run_all.py --set own    # Parallax's own engine against stock supereight2
 python tools\engine_eval\run_live.py             # live-path timing (also needs testdata/room.dataset)
 python tools\engine_eval\report.py tools\engine_eval\out\main   # the doc's quality tables
 ```

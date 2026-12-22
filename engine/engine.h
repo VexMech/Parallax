@@ -87,14 +87,15 @@ public:
     void Integrate(const DepthMap& depth, const ColourImage& colour, const glm::mat4& camera_to_world);
 
     // Blocks whose mesh may have changed since the last call. Re-meshing exactly these keeps the
-    // whole surface free of cracks. A block's mesh can become empty.
+    // whole surface free of cracks. A block's mesh can become empty. A change of colour alone does not
+    // count.
     std::vector<BlockIndex> TakeChangedBlocks();
 
     // The surface inside one block. Vertices on a border shared with the next block are identical.
     Mesh MeshBlock(const BlockIndex& index) const;
 
     // Everything as one mesh with shared vertices; connected pieces smaller than min_piece_area (m2)
-    // are left out.
+    // are left out. Call it while no frame is being fused, or block borders may not match.
     Mesh FullMesh(float min_piece_area = 0.005f) const;
 
     void Clear();
@@ -107,6 +108,7 @@ public:
 private:
     struct Block;
     struct Samples;
+    bool Usable(float depth, float weight) const;
     Block* Find(const BlockIndex& index) const;
     void Allocate(const DepthMap& depth, const glm::mat4& camera_to_world);
     void Update(Block& block, const DepthMap& depth, const ColourImage& colour, const glm::mat4& world_to_camera);

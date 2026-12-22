@@ -110,8 +110,16 @@ static void TestSphereIsClosed() {
     const Mesh mesh = engine.FullMesh();
     double error = 0;
     for (const glm::vec3& v : mesh.vertices) error += std::fabs(glm::length(v - centre) - 0.4f);
-    for (size_t i = 0; i < mesh.vertices.size(); i += 97)
-        CHECK(glm::dot(mesh.normals[i], glm::normalize(mesh.vertices[i] - centre)) > 0.9f);
+    size_t skewed = 0;
+    float worst = 1;
+    for (size_t i = 0; i < mesh.vertices.size(); ++i) {
+        const float cosine = glm::dot(mesh.normals[i], glm::normalize(mesh.vertices[i] - centre));
+        worst = std::min(worst, cosine);
+        skewed += cosine < 0.9f;
+    }
+    printf("  %zu of %zu normals more than 26 degrees off, worst cosine %.3f\n", skewed, mesh.vertices.size(), worst);
+    CHECK(skewed < mesh.vertices.size() / 100);  // a few at the limit of what the cameras saw
+    CHECK(worst > 0.8f);
     CHECK(error / mesh.vertices.size() < 0.004);
     CHECK(Rim(mesh).empty());  // no hole anywhere, so no crack between blocks
     CHECK(std::fabs(Area(mesh) / (4 * 3.14159f * 0.16f) - 1) < 0.05f);
@@ -281,6 +289,12 @@ static void TestDepthFromPoints() {
     Engine engine(Voxel(0.04f));
     engine.Integrate(DepthMap(), kNoColour, kIdentity);
     engine.Integrate(one, kNoColour, kIdentity);
+
+    // unusable values handed in directly change nothing
+    const size_t blocks = engine.BlockCount();
+    for (float bad : {NAN, INFINITY, -1.0f, 0.0f, 100.0f}) engine.Integrate(Wall(bad), kNoColour, kIdentity);
+    engine.Integrate(Wall(1), kNoColour, glm::mat4(NAN));
+    CHECK(engine.BlockCount() == blocks);
 }
 
 // Mesh on one thread while another fuses: must not crash, and end in the exact final surface.

@@ -35,15 +35,23 @@ Engine::Block* Engine::Find(const BlockIndex& index) const {
     return it == blocks_.end() ? nullptr : it->second.get();
 }
 
+// False for everything unusable, NaN included.
+bool Engine::Usable(float depth, float weight) const {
+    return depth > 0 && depth >= settings_.min_depth && depth <= settings_.max_depth && weight > 0;
+}
+
 void Engine::Integrate(const DepthMap& depth, const ColourImage& colour, const glm::mat4& camera_to_world) {
     if (depth.depth.empty()) return;
+    for (int i = 0; i < 4; ++i)
+        if (!std::isfinite(glm::dot(camera_to_world[i], glm::vec4(1)))) return;
     std::lock_guard<std::mutex> lock(mutex_);
     Allocate(depth, camera_to_world);
 
     // Update every block the camera sees; blocks behind the farthest depth can't change.
     const glm::mat4 world_to_camera = glm::inverse(camera_to_world);
     const Camera& c = depth.camera;
-    const float farthest = std::min(settings_.max_depth, *std::max_element(depth.depth.begin(), depth.depth.end()));
+    float farthest = 0;
+    for (float d : depth.depth) farthest = d <= settings_.max_depth ? std::max(farthest, d) : farthest;
     const float side = kSide * settings_.voxel;
     const float radius = 0.5f * std::sqrt(3.0f) * side;
     // inward normals of the four side planes of the view
@@ -69,7 +77,7 @@ void Engine::Allocate(const DepthMap& depth, const glm::mat4& camera_to_world) {
     for (int v = 0; v < depth.height; ++v) {
         for (int u = 0; u < depth.width; ++u) {
             const float d = depth.depth[v * depth.width + u];
-            if (d < settings_.min_depth || d > settings_.max_depth || depth.weight[v * depth.width + u] <= 0) continue;
+            if (!Usable(d, depth.weight[v * depth.width + u])) continue;
             const glm::vec3 point(camera_to_world * glm::vec4((u - c.cx) / c.fx * d, (v - c.cy) / c.fy * d, d, 1.0f));
             const glm::vec3 step = glm::normalize(point - origin) * (settings_.truncation / steps);
             for (int i = -steps; i <= steps; ++i) {
@@ -98,14 +106,14 @@ void Engine::Update(Block& block, const DepthMap& depth, const ColourImage& colo
             const glm::vec3 start(world_to_camera * glm::vec4(row, 1.0f));
             for (int x = 0; x < kSide; ++x) {
                 const glm::vec3 p = start + (float)x * step_x;
-                if (p.z < settings_.min_depth) continue;
+                if (!(p.z > 0 && p.z >= settings_.min_depth)) continue;
                 const float px = p.x / p.z, py = p.y / p.z;
                 const float du = dc.fx * px + dc.cx + 0.5f, dv = dc.fy * py + dc.cy + 0.5f;
                 if (!(du >= 0 && dv >= 0 && du < depth.width && dv < depth.height)) continue;
                 const int pixel = (int)dv * depth.width + (int)du;
                 const float d = depth.depth[pixel];
                 const float w = depth.weight[pixel];
-                if (d < settings_.min_depth || d > settings_.max_depth || w <= 0) continue;
+                if (!Usable(d, w)) continue;
 
                 // distance to the measured point along the viewing ray
                 const float distance = (d - p.z) * std::sqrt(px * px + py * py + 1.0f);

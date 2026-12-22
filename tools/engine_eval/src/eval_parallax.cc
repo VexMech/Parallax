@@ -3,9 +3,10 @@
 //
 // eval_parallax --dataset DIR --out PREFIX [--res 0.015] [--trunc-m 0 (automatic)] [--max-weight 20]
 //               [--min-piece-area 0.005] [--live 1] [--threaded 1] [--colour-scale 1] [--repeat 1]
-//               [--hold-out 0 --hold-gap 1] [--no-mesh-files 1]
+//               [--hold-out 0 --hold-gap 1] [--load 0] [--no-mesh-files 1]
 // --live 1: after every frame, re-mesh the changed blocks (timed), as the preview will.
 // --threaded 1: re-mesh on a second thread while the next frames are fused.
+// --load N: N more threads keep the processor busy meanwhile.
 // --colour-scale 3: colour image reduced as the app does live.
 // --hold-out K: leave out every K-th frame and --hold-gap frames on both sides (see holdout.cc).
 #include <atomic>
@@ -110,6 +111,12 @@ int main(int argc, char** argv) {
         }
     });
 
+    std::vector<std::thread> load;
+    for (int i = 0; i < (int)num("load", 0); ++i) load.emplace_back([&stop] {
+        volatile double x = 1;
+        while (!stop) x = x * 1.0000001 + 1e-9;
+    });
+
     std::vector<double> points_ms, integrate_ms, mesh_ms, live_ms, mesh_late, integrate_late;
     int fused = 0, skipped = 0;
     double points = 0, pixels = 0, ms_fuse = 0;
@@ -166,6 +173,7 @@ int main(int argc, char** argv) {
     }
     stop = true;
     if (mesher.joinable()) mesher.join();
+    for (std::thread& t : load) t.join();
     if (csv) fclose(csv);
 
     Clock tm;

@@ -13,6 +13,7 @@ param(
   [string[]]$Datasets = @('desk', 'wall', 'room'),
   [string]$Out = "$PSScriptRoot\..\out\phone",
   [string]$Ndk = "$env:LOCALAPPDATA\Android\Sdk\ndk\28.2.13676358",
+  [string[]]$Only,      # only these runs, e.g. 4cm,3cm_busy
   [switch]$BuildOnly
 )
 $ErrorActionPreference = 'Stop'
@@ -59,7 +60,14 @@ if ($BuildOnly) { return }
 if (-not $Serial) { throw 'give -Serial (adb devices)' }
 
 $phone = '/data/local/tmp/parallax_engine'
-$runs = @(@('4cm', '--res 0.04'), @('3cm', '--res 0.03'), @('4cm_x3', '--res 0.04 --repeat 3'))
+# x3 = the same scan three times in a row (a long scan). busy = 8 more threads load all cores, worse than
+# ARCore and the display would. small = only the phone's four small cores.
+$runs = @(@('4cm', '', '--res 0.04'), @('3cm', '', '--res 0.03'), @('2cm', '', '--res 0.02'),
+          @('4cm_x3', '', '--res 0.04 --repeat 3'), @('4cm_busy', '', '--res 0.04 --load 8'),
+          @('3cm_busy', '', '--res 0.03 --load 8'), @('4cm_small', 'taskset 0f', '--res 0.04'))
+$Only = @($Only -split ',' | Where-Object { $_ })  # -File hands over a list as one text
+$Datasets = @($Datasets -split ',')
+if ($Only) { $runs = @($runs | Where-Object { $_[0] -in $Only }) }
 Invoke-Tool $adb @('-s', $Serial, 'shell', "mkdir -p $phone")
 try {
   foreach ($file in 'engine_test', 'eval_parallax') { Invoke-Tool $adb @('-s', $Serial, 'push', "$build\$file", "$phone/$file") }
@@ -68,7 +76,7 @@ try {
     Invoke-Tool $adb @('-s', $Serial, 'push', "$root\tools\engine_eval\testdata\$name.dataset", "$phone/$name.dataset")
     foreach ($run in $runs) {
       $id = "${name}_$($run[0])"
-      Invoke-Tool $adb @('-s', $Serial, 'shell', "cd $phone && ./eval_parallax --dataset $name.dataset --out $id $($run[1]) --live 1 --colour-scale 3 --no-mesh-files 1")
+      Invoke-Tool $adb @('-s', $Serial, 'shell', "cd $phone && $($run[1]) ./eval_parallax --dataset $name.dataset --out $id $($run[2]) --live 1 --colour-scale 3 --no-mesh-files 1")
       foreach ($type in 'json', 'csv') { Invoke-Tool $adb @('-s', $Serial, 'pull', "$phone/$id.$type", "$Out\$id.$type") }
     }
     # after the scan: finer, full pictures

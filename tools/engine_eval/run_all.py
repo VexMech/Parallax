@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Runs every engine x setting on every dataset, then the metrics.
 
-  python tools/engine_eval/run_all.py [--set main|sweep] [--only desk] [--skip-runs] [--skip-metrics]
+  python tools/engine_eval/run_all.py [--set main|sweep|own] [--only desk] [--skip-runs] [--skip-metrics]
 
 Inputs (git-ignored): testdata/<name>.dataset (copies of scans/.../*.dataset: jpg, mat, pcl, tms,
 state.txt, rotation.txt) and testdata/ref/<name>_tango.obj (the app's Tango3DR model of the same
@@ -11,7 +11,8 @@ import argparse, os, subprocess, sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(HERE))
-BIN = os.path.join(REPO, "build", "engine_eval", "cmake")
+BIN = os.environ.get("ENGINE_EVAL_BIN") or os.path.join(REPO, "build", "engine_eval", "cmake")
+BIN_OWN = os.path.join(REPO, "build", "engine")  # engine/build.ps1
 DLLS = os.path.join(REPO, "build", "engine_eval", "vcpkg_installed", "x64-windows", "bin")
 
 DATASETS = {"desk": {"edge": "-0.10,0.05"}, "wall": {"edge": ""}}  # desk: chest top at y ~ -0.02
@@ -19,8 +20,21 @@ DATASETS = {"desk": {"edge": "-0.10,0.05"}, "wall": {"edge": ""}}  # desk: chest
 FORK_MVW = "0.25"
 SE2 = ["--weighted", "1", "--max-weight", "255"]  # confidence-weighted; 255 = the 8-bit colour cap
 
+OWN = ["--max-weight", "255", "--min-piece-area", "0"]  # as SE2: no own piece filter
+
 # set -> name -> (executable, arguments). Bands are given in voxels ("b3" = 3 voxels).
 SETS = {
+    # Parallax's own engine (engine/) against stock supereight2: equal settings, then its defaults
+    "own": {
+        "se2_4cm_b3": ("eval_se2", ["--res", "0.04", "--trunc", "3"] + SE2),
+        "own_4cm_b3": ("eval_parallax", ["--res", "0.04", "--trunc-m", "0.12"] + OWN),
+        "se2_2cm_b3": ("eval_se2", ["--res", "0.02", "--trunc", "3"] + SE2),
+        "own_2cm_b3": ("eval_parallax", ["--res", "0.02", "--trunc-m", "0.06"] + OWN),
+        "se2_15mm_b4": ("eval_se2", ["--res", "0.015", "--trunc", "4"] + SE2),
+        "own_15mm_b4": ("eval_parallax", ["--res", "0.015", "--trunc-m", "0.06"] + OWN),
+        "own_2cm": ("eval_parallax", ["--res", "0.02"]),
+        "own_15mm": ("eval_parallax", ["--res", "0.015"]),
+    },
     "sweep": {f"fork_{r}_b3_w{w}": ("eval_fork", ["--res", res, "--band", "3", "--min-voxel-weight", w])
               for r, res in (("15mm", "0.015"), ("1cm", "0.01")) for w in ("1", "0.5", "0.25", "0.1")},
     "main": {
@@ -66,7 +80,7 @@ def main():
             for c in configs:
                 exe, args = CONFIGS[c]
                 prefix = os.path.join(out, f"{ds}_{c}")
-                cmd = [os.path.join(BIN, exe + ".exe"), "--dataset", data, "--out", prefix] + args
+                cmd = [os.path.join(BIN_OWN if exe == "eval_parallax" else BIN, exe + ".exe"), "--dataset", data, "--out", prefix] + args
                 with open(prefix + ".log", "w") as log:
                     r = subprocess.run(cmd, env=env, stdout=log, stderr=subprocess.STDOUT)
                 print(ds, c, "exit", r.returncode, open(prefix + ".log").read().strip().splitlines()[-1:], flush=True)
