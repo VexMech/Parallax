@@ -813,6 +813,40 @@ Back during the move was not forced on the phone (the move takes under a second)
 "Saving the model…" instead of exiting while `sSaving` is set. Afterwards: prop cleared, AI depth off,
 no bench state left.
 
+### Our own engine makes the model after a scan (branch `claude/engine-after-scan-8a4e8b`, 2026-12-22)
+
+After a scan is saved, and for "Export as 3D model", `common/postproc/rebuild.cc` replays the dataset through
+`engine/` at 2 cm and that model is textured. AI depth, still optional, is a second pass of the same rebuild (its own
+Tango3DR fusion, `common/ml/ai_rebuild.cc`, is gone). Shape numbers: [engine_own/RESULTS.md](engine_own/RESULTS.md).
+Logcat: `Rebuild: ... frames, ... triangles, ... s`.
+
+**If something goes wrong** the scan is still saved. `Main.bindAR` counts the attempts (`Service.startAttempt`):
+
+| what happens | what is saved |
+|---|---|
+| the rebuild fails | the Tango3DR model, textured (as before) |
+| the app is killed while rebuilding or texturing (out of memory) | it goes on by itself: the Tango3DR model, textured |
+| killed a second time | the model without textures; a live scan also keeps its dataset |
+| texturing fails | the model without textures; a live scan also keeps its dataset |
+
+To force them in a debug build: `setprop debug.scanner.fail rebuild` or `texturize`, or
+`run-as io.github.zoryc.parallax kill -9 <pid>` while it works.
+
+**Textures with 4 to 5 times more triangles.** Same texture settings, same Tango3DR texturing, both meshes made from the same frames:
+
+| | triangles | texture detail kept | texel | peak memory | time |
+|---|---:|---:|---:|---:|---:|
+| desk, Tango3DR mesh | 10,644 | 0.68 | 1.00 mm | 830 MB | 69 s |
+| desk, our mesh | 50,343 | 0.68 | 1.06 mm | 823 MB | 75 s |
+| wall, Tango3DR mesh | 35,783 | 0.70 | 1.55 mm | 1149 MB | 101 s |
+| wall, our mesh | 152,971 | 0.72 | 1.57 mm | 1309 MB | 107 s |
+| room, our 4 cm mesh | 42,788 | 0.52 | 1.64 mm | 1128 MB | 189 s |
+| room, our 2 cm mesh | 200,862 | 0.55 | 1.86 mm | 1139 MB | 202 s |
+
+"Detail kept" compares the texture's fine contrast (over 3 mm) with the photo that sees the spot best; 1 would be all of it. So the
+textures are as sharp as before and the mesh is not simplified. Texels are a little larger because our models cover more surface.
+Times and memory are from an emulator that translates ARM code, so only the comparison counts, not the times themselves.
+
 ### Parallax: Settings → Import scans from another folder (review fixes, 2026-12-08)
 
 What is imported is decided in `ui/ScanImport.java` (no Android code), the copy runs in the foreground

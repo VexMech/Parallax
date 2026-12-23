@@ -17,6 +17,46 @@ Raw numbers: [`results/`](results/) (`own` = ours, `se2` = supereight2).
 - **On the phone it leaves plenty of room for 30 fps at 4 cm**, measured outside the app. 3 cm fits on an
   idle phone, but not always on a busy one.
 
+## The model after a scan (what the app saves now)
+
+2 cm voxels, plus two steps the tables further down do not have yet:
+
+- **Depth beyond 1 m counts less**, the further the less (`sure_depth`).
+- **Two passes.** ARCore's depth is often a few centimetres off from one frame to the next, as a whole. The first
+  pass makes a model; each frame's depth is then moved onto it (`AlignToModel`) and everything is fused again.
+
+Left-out frames as explained under "Is the finer detail real?"; Tango3DR had seen those frames, which helps it.
+
+| | typical error, mm | fine shape | within 5 cm | loose pieces | open edges |
+|---|---:|---:|---:|---:|---:|
+| desk, Tango3DR 4 cm (before) | 12.5 | 0.62 | 87 % | 1 | 5.1 % |
+| desk, 2 cm, one pass | 11.0 | 0.72 | 86 % | 16 | 5.9 % |
+| **desk, now** | 11.1 | **0.73** | 86 % | 5 | 5.4 % |
+| desk, now, having seen all frames too | 10.8 | 0.75 | 89 % | | |
+| wall, Tango3DR 4 cm (before) | 17.6 | 0.51 | 89 % | 3 | 5.0 % |
+| wall, 2 cm, one pass | 18.6 | 0.40 | 80 % | 37 | 4.4 % |
+| **wall, now** | 18.9 | **0.53** | 81 % | 12 | 4.3 % |
+| wall, now, having seen all frames too | 15.9 | 0.64 | 89 % | | |
+| room, 2 cm, one pass | 18.5 | 0.58 | 77 % | 66 | |
+| **room, now** | 18.8 | **0.61** | 77 % | 12 | |
+
+Roughness of the flat areas, mm (lower is better):
+
+| | 1 | 2 | 3 | 4 | 5 | 6 |
+|---|---:|---:|---:|---:|---:|---:|
+| desk, Tango3DR | 15.0 | 13.6 | 9.2 | 7.2 | 13.7 | 16.9 |
+| **desk, now** | 14.8 | 13.2 | 9.0 | 6.9 | 14.4 | 19.1 |
+| wall, Tango3DR | 12.7 | 17.6 | 12.2 | 12.7 | 11.4 | 11.7 |
+| wall, 2 cm, one pass | 15.0 | 19.6 | 9.2 | 12.7 | 14.1 | 24.3 |
+| **wall, now** | 14.0 | 14.7 | 9.6 | 12.5 | 11.9 | 14.1 |
+
+**Where it is still not as good as before:** 5 of the 12 flat areas are 0.5 to 2.4 mm rougher (the other 7 are
+smoother), there are a few more loose pieces, and thin things are still too thick (see "Tried and dropped"). The two steps
+raise the typical error by 0.1 to 0.3 mm compared with one pass; they were kept for the finer shape, the smoother walls and
+the fewer loose pieces.
+
+Tried for this and dropped: smoothing the mesh (fine shape got worse), closing small holes (no measurable gain), a higher weight cap.
+
 ## What was compared
 
 Three real scans from the phone, replayed with the same pictures, poses and depth points:
@@ -177,6 +217,6 @@ could not be measured separately.
   Stronger versions gave thinner boards and worse scans. A narrower rule, only for voxels already seen as
   empty, cost about as much. So the behaviour was kept.
 - Smoother reading of the depth image between pixels: no better.
-- Trusting far depth less: hardly any difference.
+- Trusting far depth less: hardly any difference on its own. It is used now, together with the second pass.
 - Cutting away the ragged rim of the surface: loses real surface.
 - Weight caps from 10 to 100: equally accurate, so the lowest-risk 20 was kept; moved things clear sooner.
