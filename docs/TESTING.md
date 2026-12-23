@@ -847,6 +847,21 @@ To force them in a debug build: `setprop debug.scanner.fail rebuild` or `texturi
 textures are as sharp as before and the mesh is not simplified. Texels are a little larger because our models cover more surface.
 Times and memory are from an emulator that translates ARM code, so only the comparison counts, not the times themselves.
 
+**In an emulator** (a scratch copy without the camera session, because ARCore does not run there; everything after the scan is
+the real code), 2026-12-22:
+
+| case | result |
+|---|---|
+| desk / wall, "Export as 3D model" | 50,343 / 152,966 triangles, the same as the PC tool; textured, opened |
+| old dataset (`.tms` with only the time, no `rotation.txt`) | same model as the desk |
+| one frame | model saved |
+| 843 frames, three rooms side by side | 602,478 triangles, engine 51 MB, app 235 MB while rebuilding and 1.2 GB while texturing; textured |
+| rebuild fails, live scan and dataset | Tango3DR model, textured |
+| texturing fails, live scan and dataset | model without textures; live scan: dataset kept too |
+| killed once while texturing, live scan and dataset | went on by itself: Tango3DR model, textured |
+| killed twice, live scan and dataset | model without textures; live scan: dataset kept too |
+| AI library crashes (no GPU in the emulator) | went on by itself without AI, textured |
+
 ### Parallax: Settings → Import scans from another folder (review fixes, 2026-12-08)
 
 What is imported is decided in `ui/ScanImport.java` (no Android code), the copy runs in the foreground
