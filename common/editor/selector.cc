@@ -1,11 +1,26 @@
 #include <map>
 #include <stack>
+#include <unordered_map>
 #include "editor/selector.h"
 
 
 char buffer[1024];
 
 namespace oc {
+
+    namespace {
+        const float kNormalCell = 0.015f; //3 cells: the normals are smoothed over 4.5 cm
+
+        struct CellHash {
+            size_t operator()(const glm::ivec3& c) const {
+                return (size_t)c.x * 73856093u ^ (size_t)c.y * 19349663u ^ (size_t)c.z * 83492791u;
+            }
+        };
+
+        glm::ivec3 Cell(const glm::vec3& v, float size) {
+            return glm::ivec3(glm::floor(v / size + 0.5f));
+        }
+    }
 
     void Selector::CompleteSelection(std::vector<Mesh> &mesh, bool inverse) {
         for (Mesh& m : mesh)
@@ -209,7 +224,7 @@ namespace oc {
 
         //define limits
         float convexFactor = 1.4f;
-        float normalSmoothing = 0.1f;
+        float normalSmoothing = 0.1f; //every 3 cm
         float normalThreshold = 0.05f;
 
         //prepare model
@@ -226,63 +241,78 @@ namespace oc {
                 selectModel = i;
                 selectFace = selected;
             }
-            if (mesh[i].normals.empty()) {
-                mesh[i].GenerateNormals();
-            }
         }
         if (selectModel < 0)
             return;
-        CreateGraph(mesh);
 
-        //select initial triangle
-        mesh[selectModel].colors[selectFace] = 0;
-        glm::vec3 v = mesh[selectModel].vertices[selectFace];
-        glm::vec3 n = mesh[selectModel].normals[selectFace];
+        //graph of the triangles around each vertex: made again each time, because the editor changes the model
+        std::unordered_map<glm::ivec3, int, CellHash> ids;
+        std::vector<glm::vec3> points, normals;
+        std::vector<std::vector<std::pair<int, int> > > triangles;
+        std::vector<std::vector<int> > vertices(mesh.size());
+        std::unordered_map<glm::ivec3, glm::vec3, CellHash> cells; //sum of the triangle normals, by area
+        for (int m = 0; m < (int)mesh.size(); m++) {
+            const std::vector<glm::vec3>& v = mesh[m].vertices;
+            for (int i = 0; i + 2 < (int)v.size(); i += 3) {
+                glm::vec3 n = glm::cross(v[i] - v[i + 1], v[i] - v[i + 2]);
+                cells[Cell((v[i] + v[i + 1] + v[i + 2]) / 3.0f, kNormalCell)] += n;
+                for (int j = 0; j < 3; j++) {
+                    int id = ids.emplace(Cell(v[i + j], 0.001f), (int)points.size()).first->second;
+                    if (id == (int)points.size()) {
+                        points.push_back(v[i + j]);
+                        normals.emplace_back(0);
+                        triangles.emplace_back();
+                    }
+                    normals[id] += n;
+                    triangles[id].emplace_back(m, i);
+                    vertices[m].push_back(id);
+                }
+            }
+        }
 
-        //process
-        float diff, len;
-        std::string key;
-        glm::vec3 n0, v0, s;
-        std::map<std::string, bool> processed;
-        std::stack<glm::vec3> normals, smooths, vertices;
-        normals.push(n);
-        smooths.push(n);
-        vertices.push(v);
-        while (!vertices.empty()) {
-            //update queue
-            n = normals.top();
-            s = smooths.top();
-            v = vertices.top();
-            vertices.pop();
-            smooths.pop();
-            normals.pop();
-            key = VertexToKey(v);
-            if (processed.find(key) != processed.end())
+        //the direction of the surface, without its roughness: a fine model has too much of that to compare
+        //neighbours. The back of a thin object does not count.
+        for (int id = 0; id < (int)points.size(); id++) {
+            glm::vec3 sum(0);
+            glm::ivec3 cell = Cell(points[id], kNormalCell);
+            for (int x = -1; x <= 1; x++)
+                for (int y = -1; y <= 1; y++)
+                    for (int z = -1; z <= 1; z++) {
+                        auto it = cells.find(cell + glm::ivec3(x, y, z));
+                        if ((it != cells.end()) && (glm::dot(it->second, normals[id]) > 0))
+                            sum += it->second;
+                    }
+            float length = glm::length(sum);
+            normals[id] = length > 0 ? sum / length : glm::vec3(0);
+        }
+
+        //select the neighbours that go on flat or convex
+        std::vector<bool> processed(points.size());
+        std::stack<std::pair<int, glm::vec3> > queue; //vertex and the direction of the surface on the way there
+        queue.emplace(vertices[selectModel][selectFace], normals[vertices[selectModel][selectFace]]);
+        while (!queue.empty()) {
+            int id = queue.top().first;
+            glm::vec3 smooth = queue.top().second;
+            queue.pop();
+            if (processed[id])
                 continue;
-            processed[key] = true;
+            processed[id] = true;
 
-            //select and add neighbours
-            for (std::pair<const std::pair<int, int>, bool>& i : connections[key]) {
+            for (std::pair<int, int>& t : triangles[id]) {
                 bool selected = false;
                 for (int j = 0; j < 3; j++) {
-                    v0 = mesh[i.first.first].vertices[i.first.second + j];
-                    n0 = mesh[i.first.first].normals[i.first.second + j];
-                    diff = glm::dot(s, n0);
-                    len = glm::distance(v, v0);
-                    bool convex = convexSearch && (glm::distance(v0 + n0 * len, v + n * len) > len * convexFactor);
-                    bool flat = (diff > 1.0f - normalThreshold) && (diff < 1.0f + normalThreshold);
+                    int other = vertices[t.first][t.second + j];
+                    float len = glm::distance(points[id], points[other]);
+                    bool convex = convexSearch && (glm::distance(points[other] + normals[other] * len, points[id] + normals[id] * len) > len * convexFactor);
+                    bool flat = fabs(glm::dot(smooth, normals[other]) - 1.0f) < normalThreshold;
                     if (convex || flat) {
                         selected = true;
-                        vertices.push(v0);
-                        smooths.push(convex ? n0 : n0 * normalSmoothing + s * (1.0f - normalSmoothing));
-                        normals.push(n0);
+                        queue.emplace(other, convex ? normals[other] : glm::mix(normals[other], smooth, powf(1.0f - normalSmoothing, len / 0.03f)));
                     }
                 }
-                if (selected) {
-                    for (int j = 0; j < 3; j++) {
-                        mesh[i.first.first].colors[i.first.second + j] = 0;
-                    }
-                }
+                if (selected)
+                    for (int j = 0; j < 3; j++)
+                        mesh[t.first].colors[t.second + j] = 0;
             }
         }
     }
@@ -422,29 +452,5 @@ namespace oc {
             }
         }
         return output;
-    }
-
-    void Selector::CreateGraph(std::vector<Mesh>& mesh) {
-        std::string a, b, c;
-        std::pair<int, int> p;
-        if (connections.empty()) {
-            for (unsigned int m = 0; m < mesh.size(); m++) {
-                for (unsigned int i = 0; i < mesh[m].vertices.size(); i += 3) {
-                    a = VertexToKey(mesh[m].vertices[i + 0]);
-                    b = VertexToKey(mesh[m].vertices[i + 1]);
-                    c = VertexToKey(mesh[m].vertices[i + 2]);
-                    p = std::pair<int, int>(m, i);
-                    if (connections.find(a) == connections.end())
-                        connections[a] = std::map<std::pair<int, int>, bool>();
-                    if (connections.find(b) == connections.end())
-                        connections[b] = std::map<std::pair<int, int>, bool>();
-                    if (connections.find(c) == connections.end())
-                        connections[c] = std::map<std::pair<int, int>, bool>();
-                    connections[a][p] = true;
-                    connections[b][p] = true;
-                    connections[c][p] = true;
-                }
-            }
-        }
     }
 }

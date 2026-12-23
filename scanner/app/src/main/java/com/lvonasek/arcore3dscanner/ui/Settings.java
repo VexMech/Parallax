@@ -41,6 +41,8 @@ public class Settings extends PreferenceActivity {
 
     //update items
     keepUpdated((ListPreference) findPreference(getString(R.string.pref_resolution)));
+    findPreference(getString(R.string.pref_noise)).setSummary(getString(R.string.noise_summary) + "\n" + getString(R.string.live_scan_only));
+    findPreference(getString(R.string.pref_clear)).setSummary(getString(R.string.clearing_summary) + "\n" + getString(R.string.live_scan_only));
 
     //visual updates
     findPreference("src_hardware").setOnPreferenceClickListener(fixBackground);
@@ -67,27 +69,28 @@ public class Settings extends PreferenceActivity {
   private void keepUpdated(ListPreference pref) {
     if (pref.isEnabled()) {
 
+      String saved = "\n" + getString(R.string.live_scan_resolution);
       CharSequence[] texts = pref.getEntries();
       CharSequence[] values = pref.getEntryValues();
       pref.setOnPreferenceChangeListener((preference, newValue) -> {
         for (int i = 0; i < values.length; i++) {
           if (values[i].toString().compareTo((String)newValue) == 0) {
-            pref.setSummary(texts[i]);
+            pref.setSummary(texts[i] + saved);
             return true;
           }
         }
-        pref.setSummary((String)newValue);
+        pref.setSummary(newValue + saved);
         return true;
       });
 
       String newValue = pref.getValue();
       for (int i = 0; i < values.length; i++) {
         if (values[i].toString().compareTo(newValue) == 0) {
-          pref.setSummary(texts[i]);
+          pref.setSummary(texts[i] + saved);
           return;
         }
       }
-      pref.setSummary(newValue);
+      pref.setSummary(newValue + saved);
     } else {
       pref.setSummary("");
     }

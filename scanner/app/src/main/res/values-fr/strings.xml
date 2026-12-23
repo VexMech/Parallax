@@ -104,6 +104,8 @@
     </string-array>
     <string name="clearing">Nettoyage de l\'espace</string>
     <string name="clearing_summary">Cette fonction efface les données de la scène qui n\'étaient que temporairement visibles.</string>
+    <string name="live_scan_only">Seulement pour l\'image pendant le scan, pas pour le modèle enregistré.</string>
+    <string name="live_scan_resolution">Pour l\'image pendant le scan. Le modèle enregistré est toujours à 2 cm, ou à 1 cm si vous le choisissez ici.</string>
 
     <!-- Editor !-->
     <string name="editor_main_colors">Couleurs</string>

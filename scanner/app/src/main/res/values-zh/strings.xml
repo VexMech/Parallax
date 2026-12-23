@@ -104,6 +104,8 @@
     </string-array>
     <string name="clearing">空間清理</string>
     <string name="clearing_summary">此功能從場景中清除僅臨時可見的數據。</string>
+    <string name="live_scan_only">仅影响扫描时的画面，不影响保存的模型。</string>
+    <string name="live_scan_resolution">用于扫描时的画面。保存的模型始终为 2 厘米，如果在此选择 1 厘米则为 1 厘米。</string>
 
     <!-- Editor !-->
     <string name="editor_main_colors">颜色</string>

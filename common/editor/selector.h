@@ -1,7 +1,6 @@
 #ifndef EDITOR_SELECTOR_H
 #define EDITOR_SELECTOR_H
 
-#include <map>
 #include "data/mesh.h"
 #include "editor/rasterizer.h"
 
@@ -30,11 +29,8 @@ public:
     static std::string VertexToKey(glm::vec3& vec);
 
 private:
-    void CreateGraph(std::vector<Mesh>& mesh);
-
     virtual void Process(unsigned long& index, int &x1, int &x2, int &y, glm::dvec3 &z1, glm::dvec3 &z2);
 
-    std::map<std::string, std::map<std::pair<int, int>, bool> > connections;
     Mesh* currentMesh;
     double depth;
     bool hit;

@@ -104,6 +104,8 @@
     </string-array>
     <string name="clearing">Eliberarea spațiului</string>
     <string name="clearing_summary">Această caracteristică șterge datele din scenă care erau vizibile doar temporar.</string>
+    <string name="live_scan_only">Doar pentru imaginea din timpul scanării, nu pentru modelul salvat.</string>
+    <string name="live_scan_resolution">Pentru imaginea din timpul scanării. Modelul salvat are întotdeauna 2 cm, sau 1 cm dacă alegi asta aici.</string>
 
     <!-- Editor !-->
     <string name="editor_main_colors">Culori</string>
