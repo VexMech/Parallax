@@ -82,8 +82,10 @@ public final class OldScans {
     if (!model && !pictures)
       return store.remove(scan); //everything is in Documents: the rest was being deleted
     File dataset = model ? null : findMoved(scan, savedAs);
-    if (dataset == null)
-      return bringBack(scan, value, savedAs) && store.mark(scan, todo, value);
+    if (dataset == null) {
+      boolean ok = bringBack(scan, value, savedAs); //if not: a model that is not complete is made again
+      return store.mark(scan, todo, value) && ok;
+    }
     for (File f : list(scan)) {
       File moved = new File(dataset, f.getName()), part = new File(dataset, f.getName() + ".part");
       if (f.isFile() && !f.getName().endsWith(".bin") && (!moved.exists() || (moved.length() < f.length())))

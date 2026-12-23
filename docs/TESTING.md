@@ -440,11 +440,11 @@ What changed (details in the commit messages):
   save/post-processing, `Service` stores it and FileManager shows it as a toast. Still exiting:
   `common/tango/texturize.cc` and `common/gl/renderer.cc:90` (step 2's files).
 - **Deliberate process restarts.** `System.exit(0)` between screens is kept: all native state lives in
-  `static oc::App app` (app.cc), and each flow ends by storing the next step in the preferences
-  (`Service.SERVICE_RUNNING` negative, `SERVICE_LINK`) and restarting; `FileManager.onResume`
-  continues from there. Sites: `Service.finish/forceState`, `Main` (back, pause in viewer mode, save
-  paths, storage dialog), `FileManager` (back while busy, cancel), `Initializator`,
-  `AbstractActivity.getPath` (after migration). Removing them needs a native `App::Reset()` first.
+  `static oc::App app` (app.cc), so every job and every closed viewer ends the process. What is left to do is
+  not in the preferences any more (since 2026-12-23): each unfinished scan has its own folder with a marker
+  file (`ScanStore`, see "Saving a scan"), and `FileManager.proceed` goes on with it. Sites: `Service.restart`
+  (end of a job, Cancel), `Main` (Back, and pause in viewer mode; not while a model is being made or saved),
+  `Initializator`, `AbstractActivity.getPath` (after migration). Removing them needs a native `App::Reset()` first.
 - **libpng 1.6.59** (was 1.6.15, CVE-2015-8126). Check: `Select-String third_party\libpng\png.h -Pattern
   'PNG_LIBPNG_VER_STRING "'` gives `1.6.59`; `lib3dscanner.so` contains `libpng version 1.6.59` and
   `png_init_filter_functions_neon`. Built from source with the NEON code on arm64. libjpeg-turbo now
@@ -454,7 +454,7 @@ What changed (details in the commit messages):
   become a 1x1 magenta placeholder, no shared globals.
 - **Delaunay:** the bundled copy is the 2018/2019 MIT code (see `third_party/delaunay/README.md`).
 - **Post-processing service:** foreground service of type `dataSync` with a notification;
-  `START_NOT_STICKY`; `Service.reset` no longer throws in a new process.
+  `START_NOT_STICKY`.
 - **Storage (minimum for targetSdk 35):** READ/WRITE_EXTERNAL_STORAGE limited to API <= 29, and
   WRITE requested at run time on Android 8-10 (was never requested). Not done: moving `dataset/` to
   app-specific storage and exporting models through MediaStore/SAF (see below).
@@ -842,15 +842,27 @@ and one rule: **a scan stays in app storage until its result is complete in Docu
 
 - Every unfinished scan has its own folder `files/unsaved_<date>_<time>` with one small file `.unsaved`, which says what is left to do: make the
   model, save the model, or save the dataset. An exported dataset has such a folder too, only for the results.
-- A result is copied into a hidden folder in Documents and gets its real name when all files are there. So what is in the list is complete.
+- A result is copied into a hidden folder in Documents (`.<name>.saving`, which only `ScanStore` deletes), the names and sizes are compared,
+  and only then it gets its real name. So what is in the list is complete.
+- A model counts only when it has points, its `.mtl` and all its textures. If not, it is made again, and after three tries the dataset is saved.
 - Only then is the scan deleted from app storage.
-- When the app starts, it goes on with every unfinished scan. If one can't be saved (storage full), it asks: try again, delete, or later.
-- Only one job runs at a time; leaving the app and coming back shows the running one.
+- When the app starts, it goes on with every unfinished scan. If one can't be saved (storage full), it asks for each one, with its date: try
+  again, delete, or later.
+- 2 MB are reserved when a scan starts, so it can be marked as "to be saved" even when it filled the storage. If even that fails, the scan stays
+  open on the screen and a message says not to close the app. A face scan has no pictures to make it again from, so it stays open until the
+  model itself is written.
+- Only one job runs at a time; leaving the app and coming back shows the running one. No import starts during a job, and no job during an import.
+
+**After an update from a version before 2026-12-23**, [`main/OldScans.java`](../scanner/app/src/main/java/com/lvonasek/arcore3dscanner/main/OldScans.java)
+looks once for what that version left: a scan waiting in the live folder, scans and models that were moved to Documents file by file and only got
+half-way, and `.replaced` files. It finishes the move or marks the scan, and `ScanStore` does the rest.
 
 **Automatic test:** [`tools/save_check/SaveCheck.java`](../tools/save_check/SaveCheck.java) runs the real `ScanStore` and `IO` on the PC. It "kills" the app before
-every single change of a file, in seven flows (model, simpler model, not processed, Cancel, face scan, export, export with a simpler model), starts it again and
-checks that the scan is in Documents, complete, exactly once, and that nothing is left behind. The same with a storage that is full from
-that step on, and 100 times per flow with two interruptions in a row. After a debug build:
+every single change of a file, starts it again and checks that the scan is in Documents, complete, exactly once, and that nothing is left
+behind. 21 cases: model, simpler model, not processed, Cancel, face scan, export, export with a simpler model, a new scan while another one
+waits, a texture that is missing or an empty model (at once, or damaged later), and nine kinds of leftovers of the old version. Each three
+times: the app is killed (also up to 8 times in a row), the storage is full from that step on, or an import and a cleanup run at that moment. An
+unreadable folder and a scan without its first picture are tested once. After a debug build:
 
 ```powershell
 $jdk = "C:\Program Files\Android\Android Studio\jbr\bin"
@@ -859,8 +871,9 @@ $classes = "scanner\app\build\intermediates\javac\debug\compileDebugJavaWithJava
 & "$jdk\java.exe" -cp "build\save_check;$classes;$env:LOCALAPPDATA\Android\Sdk\platforms\android-35\android.jar" SaveCheck
 ```
 
-2026-12-23: 1906 runs, 0 failures (about 2 minutes). To see that it can fail, four mistakes were put into a copy of `ScanStore` one at a time
-(copying straight to the real name, deleting the marker before the copy, forgetting a copy that was already done, not keeping the dataset): 182 to 338 failures each.
+2026-12-23: 6464 runs, 0 failures (about 90 s, 48 at the same time). To see that it can fail, mistakes were put into a copy of `ScanStore` one at a
+time: temporary folders that an import may delete, a model saved without checking it, a simpler model that can be saved twice, no reserved
+space. Each one was found.
 
 **The same in the app**, in an emulator (Android 12, no ARCore, so also the test that processing works without it; debug build with one addition: a graphics context for texturing, which the emulator needs and the phone does not), 2026-12-23. A "live scan"
 is a copy of a scan put where a finished one is, with its marker. After every row the result was complete, there once, and nothing was left in the app:
@@ -878,11 +891,21 @@ is a copy of a scan put where a finished one is, with its marker. After every ro
 | Home and back while working, and during the copy of a 271-file dataset | one job, one result, all files the same as the scan |
 | last frame cut off | model from the other data |
 | dataset of an interrupted export is gone | the list opens, nothing left |
+| two scans can't be saved | one question each, with the date; the deleted one is gone, the other one is saved later |
+| old version (68d9e16) with a waiting scan, then this version installed over it | textured model |
+| old version closed while it works on a scan, then the update | textured model |
+| old version closed half-way through moving a dataset, then the update | the dataset, all files the same as the scan |
+| old version closed while moving a model, a file missing or unreadable, then the update | the model, made again |
+| two-pass texturing of a dataset in Documents | textured model, no new files in the dataset |
+| export as point cloud | point cloud, no new files in the dataset |
+| edited model: empty name, "a/b" | "Invalid file name!", nothing saved |
+| edited model: Home, or Back twice, right after OK | saved with its textures |
+| import while a model is being made | "Something else is still running" |
 | storage really full | the scan stays in the app and the app asks; "Later" opens the list, "Try again" with free space saved the model, "Delete the scan" asks once more |
 | editor: select object, delete it, select three more times, save | each time only the part around the tap; saved with its textures |
 
 "Killed" is `am force-stop` or the app stopping itself (`debug.scanner.fail kill<N>`), not a real lack of memory. **Not done yet with this version: the same on the
-phone, and a scan with the phone in the hand.** An app killed *during* the live scan, before Save, still loses the scan, as before.
+phone, a scan and a face scan with the phone in the hand, and the update of the installed app.** An app killed *during* the live scan, before Save, still loses the scan, as before.
 
 **Textures with 4 to 5 times more triangles.** Same texture settings, same Tango3DR texturing, both meshes made from the same frames:
 

@@ -585,8 +585,8 @@ public class FileManager extends AbstractActivity implements View.OnClickListene
   {
     if (ScanImporter.isBusy(this))
       return;
-    if (PreferenceManager.getDefaultSharedPreferences(this).contains("service_running")) {
-      //a new scan would delete it
+    if ((PreferenceManager.getDefaultSharedPreferences(this).getInt("service_running", 0) != 0) && getStore().hasFrames(getTempPath())) {
+      //not picked up yet, a new scan would delete it
       Toast.makeText(this, R.string.scan_not_saved, Toast.LENGTH_LONG).show();
       sOldScansTried = false;
       proceed();
