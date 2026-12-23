@@ -540,6 +540,70 @@
     }
    ]
   },
+  "own_4cm": {
+   "obj": "tools\\engine_eval\\out\\own\\wall_own_4cm.obj",
+   "raw_triangles": 35289,
+   "raw_components": 161,
+   "triangles": 34837,
+   "components": 26,
+   "largest_comp": 0.942,
+   "open_edge_share": 0.0609,
+   "nonmanifold_edges": 0,
+   "area_m2": 20.0546,
+   "shared_m2": 16.66054029378412,
+   "near_1_5cm_m2": 2.9205860065629254,
+   "new_m2": 0.4734953533521876,
+   "missing_m2": 0.5262830359038135,
+   "d50_mm": 4.612688685226714,
+   "d75_mm": 7.4981095269860925,
+   "d90_mm": 15.151117581841014,
+   "d95_mm": 26.31563473011142,
+   "d50_within5cm_mm": 4.531550776840871,
+   "planes": [
+    {
+     "region_m2": 2.3988,
+     "holes_pct": 4.247957311989328,
+     "samples": 216404,
+     "rms_mm": 14.434294674846628,
+     "robust_mm": 11.799280929260457
+    },
+    {
+     "region_m2": 1.7618,
+     "holes_pct": 1.9866046089226925,
+     "samples": 163131,
+     "rms_mm": 17.602158208663415,
+     "robust_mm": 17.62926509598281
+    },
+    {
+     "region_m2": 0.8224,
+     "holes_pct": 0.048638132295719845,
+     "samples": 75812,
+     "rms_mm": 10.921178954755892,
+     "robust_mm": 11.015583928240657
+    },
+    {
+     "region_m2": 1.1577,
+     "holes_pct": 12.421179925714778,
+     "samples": 93522,
+     "rms_mm": 12.29060894038732,
+     "robust_mm": 12.813766416435476
+    },
+    {
+     "region_m2": 0.5311,
+     "holes_pct": 11.29730747505178,
+     "samples": 43558,
+     "rms_mm": 11.605912702591922,
+     "robust_mm": 9.772644633673998
+    },
+    {
+     "region_m2": 0.37579999999999997,
+     "holes_pct": 3.0335284725918044,
+     "samples": 43496,
+     "rms_mm": 21.043151103499255,
+     "robust_mm": 17.295009343186184
+    }
+   ]
+  },
   "own_2cm": {
    "obj": "tools\\engine_eval\\out\\own\\wall_own_2cm.obj",
    "raw_triangles": 169294,

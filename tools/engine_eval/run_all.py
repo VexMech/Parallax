@@ -32,6 +32,7 @@ SETS = {
         "own_2cm_b3": ("eval_parallax", ["--res", "0.02", "--trunc-m", "0.06"] + OWN),
         "se2_15mm_b4": ("eval_se2", ["--res", "0.015", "--trunc", "4"] + SE2),
         "own_15mm_b4": ("eval_parallax", ["--res", "0.015", "--trunc-m", "0.06"] + OWN),
+        "own_4cm": ("eval_parallax", ["--res", "0.04", "--min-piece-area", "0"]),  # as the preview: all pieces
         "own_2cm": ("eval_parallax", ["--res", "0.02"]),
         "own_15mm": ("eval_parallax", ["--res", "0.015"]),
     },

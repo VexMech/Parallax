@@ -21,8 +21,8 @@ parallax::DepthMap depth = parallax::DepthFromPoints(points, count, camera);  //
 engine.Integrate(depth, colour, camera_to_world);
 
 // preview (may be another thread)
-for (const parallax::BlockIndex& block : engine.TakeChangedBlocks())
-    show(block, engine.MeshBlock(block));
+for (const parallax::BlockMesh& changed : engine.MeshChangedBlocks())
+    show(changed.block, changed.mesh);  // replaces the block's old mesh; may be empty
 
 // after the scan
 parallax::Mesh model = engine.FullMesh();  // small floating pieces left out
@@ -36,10 +36,13 @@ AI depth: integrate it as a second frame with the same pose and lower weights.
   direction. This replaces supereight2's octree, whose size has to be fixed at the start.
 - **Fusing**: each voxel in view is projected into the depth image and averages in its distance to the
   measured surface, weighted by the depth's confidence. Voxels the camera sees through move back to
-  "empty", so things that moved disappear.
-- **Mesh**: marching cubes, one block at a time. Only blocks whose surface changed are reported. Blocks
-  share identical border vertices, so there are no cracks.
-- **Threads**: every method can be called from any thread. Meshing holds the lock only while it copies a block.
+  "empty", so things that moved disappear. Depth beyond 7 m makes no surface but does clear space.
+- **Mesh**: marching cubes, one block at a time. For the preview, only blocks whose surface changed are
+  meshed again. They are all copied at the same moment and share identical border vertices, so there are no cracks.
+- **Threads**: every method can be called from any thread. Meshing holds the lock only while it copies voxels.
+
+**Known limit:** thin things scanned from both sides come out too thick. A 5 cm board becomes 7 to 10 cm thick
+at 2 cm voxels and 9 to 14 cm at 4 cm. The fixes tried cost detail everywhere else, see the results.
 
 | file | what |
 |---|---|
@@ -60,6 +63,7 @@ powershell -ExecutionPolicy Bypass -File engine\build.ps1
 
 This builds with Visual Studio's tools into `build\engine` and runs the tests. If the packages of
 [tools/engine_eval](../tools/engine_eval/README.md) are installed, it also builds the dataset replay.
+GitHub runs the same tests on Linux (`.github/workflows/engine.yml`).
 Phone timing: `tools\engine_eval\android\run_parallax.ps1`.
 
 ## Origin and licence
@@ -77,6 +81,7 @@ Changed on purpose:
 - a band of at least 8 cm around the surface, because of ARCore's noise
 - corners hidden behind a surface no longer cut holes into it
 - changed-block tracking, shared vertices and normals
+- colour: a mean that follows new light, and no voxel at the surface without one
 
 ## Next parts
 

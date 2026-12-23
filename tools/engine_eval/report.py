@@ -11,7 +11,7 @@ OUT = sys.argv[1] if len(sys.argv) > 1 else os.path.join(HERE, "out")  # or docs
 ORDER = ["tango3dr", "tango3dr_ai",
          "fork_2cm_b3", "se2_2cm_b3", "fork_15mm_b3", "se2_15mm_b3", "fork_1cm_b3", "se2_1cm_b3",
          "fork_15mm_b4", "se2_15mm_b4", "fork_1cm_b6", "se2_1cm_b6",
-         "se2_4cm_b3", "own_4cm_b3", "own_2cm_b3", "own_15mm_b4", "own_2cm", "own_15mm",
+         "se2_4cm_b3", "own_4cm_b3", "own_2cm_b3", "own_15mm_b4", "own_4cm", "own_2cm", "own_15mm",
          "fork_1cm_b3_w1", "se2_15mm_b4_unweighted",
          "fork_15mm_b3_w1", "fork_15mm_b3_w0.5", "fork_15mm_b3_w0.25", "fork_15mm_b3_w0.1",
          "fork_1cm_b3_w0.5", "fork_1cm_b3_w0.25", "fork_1cm_b3_w0.1"]
@@ -22,7 +22,7 @@ LABEL = {"tango3dr": "Tango3DR (app, 4 cm, AI off)", "tango3dr_ai": "Tango3DR (a
          "fork_15mm_b4": "fork 1.5 cm, band 4 (6 cm)", "se2_15mm_b4": "se2 1.5 cm, band 4 (6 cm)",
          "fork_1cm_b6": "fork 1 cm, band 6 (6 cm)", "se2_1cm_b6": "se2 1 cm, band 6 (6 cm)",
          "se2_4cm_b3": "se2 4 cm, band 3", "own_4cm_b3": "ours 4 cm, band 3", "own_2cm_b3": "ours 2 cm, band 3",
-         "own_15mm_b4": "ours 1.5 cm, band 4 (6 cm)", "own_2cm": "ours 2 cm, defaults",
+         "own_15mm_b4": "ours 1.5 cm, band 4 (6 cm)", "own_4cm": "ours 4 cm, defaults, all pieces", "own_2cm": "ours 2 cm, defaults",
          "own_15mm": "ours 1.5 cm, defaults",
          "fork_1cm_b3_w1": "fork 1 cm, band 3, weight threshold 1 (default)",
          "se2_15mm_b4_unweighted": "se2 1.5 cm, band 4, unweighted (stock)"}

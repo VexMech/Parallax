@@ -1,0 +1,54 @@
+Weight of a depth reading behind the surface: falls from 1 at F voxels behind it to 0 at the end of the band, to the power P.
+base = no fall-off (kept); f0p1: F 0, P 1; f0p2: F 0, P 2; f1p1: F 1, P 1 (the mildest); f1p2: F 1, P 2. _h = every 8th frame left out.
+desk_02_m.json
+tango3dr                   tri   10644 pcs     1->   1 big 1.000 open 0.051 area 6.08 miss - new - bevel - | 14.0/15% 8.9/29% 9.0/0% 5.8/0% 10.7/40% 18.0/4%
+base                       tri   50769 pcs    16->  16 big 0.953 open 0.059 area 6.94 miss 0.10 new 0.55 bevel - | 15.6/32% 8.9/26% 8.0/0% 5.1/0% 11.5/39% 17.6/0%
+f0p1                       tri   48520 pcs    16->  16 big 0.962 open 0.064 area 6.70 miss 0.12 new 0.58 bevel - | 13.8/43% 9.6/25% 8.4/5% 5.6/0% 12.2/39% 16.7/2%
+f0p2                       tri   49130 pcs    16->  16 big 0.960 open 0.070 area 6.77 miss 0.15 new 0.70 bevel - | 13.7/47% 10.8/24% 9.2/9% 6.2/0% 12.7/38% 17.0/7%
+f1p1                       tri   48701 pcs    16->  16 big 0.961 open 0.062 area 6.73 miss 0.11 new 0.55 bevel - | 14.2/41% 9.3/25% 8.7/2% 5.4/0% 11.6/39% 16.9/1%
+f1p2                       tri   49107 pcs    16->  16 big 0.962 open 0.067 area 6.78 miss 0.12 new 0.64 bevel - | 13.9/44% 9.7/25% 8.7/6% 5.6/0% 11.9/39% 17.3/3%
+desk_04_m.json
+tango3dr                   tri   10644 pcs     1->   1 big 1.000 open 0.051 area 6.08 miss - new - bevel - | 14.0/15% 8.9/29% 9.0/0% 5.8/0% 10.7/40% 18.0/4%
+base                       tri   10905 pcs    12->  12 big 0.966 open 0.081 area 6.16 miss 0.14 new 0.29 bevel - | 15.1/32% 8.6/28% 9.2/0% 4.8/0% 12.3/42% 18.7/0%
+f0p1                       tri   10398 pcs    15->  15 big 0.961 open 0.089 area 5.86 miss 0.19 new 0.29 bevel - | 13.1/45% 9.1/27% 7.5/0% 5.1/0% 12.6/41% 16.6/0%
+f0p2                       tri   10528 pcs    12->  12 big 0.971 open 0.093 area 5.87 miss 0.23 new 0.34 bevel - | 12.4/51% 9.8/26% 7.9/3% 5.5/0% 12.7/41% 16.2/1%
+f1p1                       tri   10491 pcs    15->  15 big 0.962 open 0.087 area 5.90 miss 0.17 new 0.28 bevel - | 13.7/42% 9.0/27% 7.5/0% 4.8/0% 12.4/41% 17.1/0%
+f1p2                       tri   10415 pcs    14->  14 big 0.966 open 0.089 area 5.87 miss 0.20 new 0.30 bevel - | 12.9/45% 8.8/27% 7.3/0% 4.9/0% 12.3/41% 16.7/0%
+wall_02_m.json
+tango3dr                   tri   35783 pcs     3->   3 big 0.944 open 0.050 area 20.91 miss - new - bevel - | 10.4/3% 17.1/2% 12.4/0% 14.1/9% 9.5/11% 9.9/5%
+base                       tri  169294 pcs    37->  37 big 0.906 open 0.044 area 23.78 miss 0.42 new 1.49 bevel - | 12.5/3% 18.9/2% 8.3/1% 13.5/10% 11.8/12% 21.7/18%
+f0p1                       tri  163971 pcs    39->  39 big 0.920 open 0.049 area 23.13 miss 0.70 new 2.07 bevel - | 14.2/4% 18.5/10% 9.6/5% 13.7/8% 16.3/11% 18.8/33%
+f0p2                       tri  168090 pcs    34->  34 big 0.931 open 0.051 area 23.60 miss 1.12 new 3.22 bevel - | 14.9/9% 21.4/32% 11.2/13% 13.9/8% 17.5/8% 16.4/37%
+f1p1                       tri  163904 pcs    39->  39 big 0.920 open 0.048 area 23.14 miss 0.62 new 1.84 bevel - | 13.8/3% 18.5/9% 8.9/3% 13.5/9% 15.5/12% 19.8/30%
+f1p2                       tri  169600 pcs    34->  34 big 0.927 open 0.049 area 23.88 miss 0.78 new 2.53 bevel - | 14.1/5% 21.0/13% 10.5/7% 13.9/8% 16.3/9% 18.6/34%
+wall_04_m.json
+tango3dr                   tri   35783 pcs     3->   3 big 0.944 open 0.050 area 20.91 miss - new - bevel - | 10.4/3% 17.1/2% 12.4/0% 14.1/9% 9.5/11% 9.9/5%
+base                       tri   34753 pcs    18->  18 big 0.944 open 0.060 area 20.03 miss 0.56 new 0.46 bevel - | 11.8/4% 17.5/2% 11.1/0% 12.8/12% 9.8/11% 17.3/3%
+f0p1                       tri   34403 pcs    18->  17 big 0.938 open 0.065 area 19.81 miss 0.72 new 0.60 bevel - | 13.0/3% 18.9/5% 8.8/2% 12.3/11% 12.4/10% 12.1/24%
+f0p2                       tri   35147 pcs    23->  22 big 0.940 open 0.068 area 20.09 miss 0.97 new 1.18 bevel - | 14.4/4% 18.6/9% 9.6/5% 12.6/9% 15.1/9% 13.6/33%
+f1p1                       tri   34120 pcs    16->  15 big 0.941 open 0.064 area 19.78 miss 0.66 new 0.44 bevel - | 12.4/3% 18.6/2% 8.8/0% 12.5/12% 11.6/11% 12.0/21%
+f1p2                       tri   34830 pcs    18->  17 big 0.938 open 0.067 area 20.03 miss 0.75 new 0.77 bevel - | 13.0/3% 18.8/5% 8.2/1% 12.5/11% 12.8/11% 14.2/26%
+tools/engine_eval/testdata/desk.dataset: 9 left-out frames, 116327 depth pixels, 13135 relief windows
+  desk_02_base_h.obj                 near1 0.428 near2 0.644 near5 0.861 median 10.7 mm | relief corr 0.709 gain 0.54 left 4.48 of 6.34 mm
+  desk_02_f0p1_h.obj                 near1 0.422 near2 0.640 near5 0.848 median 10.8 mm | relief corr 0.539 gain 0.51 left 5.92 of 6.34 mm
+  desk_02_f0p2_h.obj                 near1 0.408 near2 0.627 near5 0.831 median 11.3 mm | relief corr 0.557 gain 0.52 left 5.78 of 6.34 mm
+  desk_02_f1p1_h.obj                 near1 0.430 near2 0.645 near5 0.855 median 10.6 mm | relief corr 0.602 gain 0.52 left 5.31 of 6.34 mm
+  desk_02_f1p2_h.obj                 near1 0.426 near2 0.639 near5 0.844 median 10.7 mm | relief corr 0.533 gain 0.51 left 5.98 of 6.34 mm
+tools/engine_eval/testdata/desk.dataset: 9 left-out frames, 116327 depth pixels, 13350 relief windows
+  desk_04_base_h.obj                 near1 0.406 near2 0.619 near5 0.849 median 11.6 mm | relief corr 0.633 gain 0.42 left 4.98 of 6.42 mm
+  desk_04_f0p1_h.obj                 near1 0.402 near2 0.623 near5 0.846 median 11.6 mm | relief corr 0.635 gain 0.44 left 4.97 of 6.42 mm
+  desk_04_f0p2_h.obj                 near1 0.393 near2 0.614 near5 0.834 median 11.8 mm | relief corr 0.376 gain 0.40 left 7.39 of 6.42 mm
+  desk_04_f1p1_h.obj                 near1 0.408 near2 0.624 near5 0.850 median 11.4 mm | relief corr 0.645 gain 0.43 left 4.91 of 6.42 mm
+  desk_04_f1p2_h.obj                 near1 0.408 near2 0.625 near5 0.847 median 11.4 mm | relief corr 0.628 gain 0.44 left 5.02 of 6.42 mm
+tools/engine_eval/testdata/wall.dataset: 17 left-out frames, 194037 depth pixels, 23902 relief windows
+  wall_02_base_h.obj                 near1 0.262 near2 0.476 near5 0.799 median 18.4 mm | relief corr 0.378 gain 0.39 left 4.98 of 4.38 mm
+  wall_02_f0p1_h.obj                 near1 0.284 near2 0.491 near5 0.775 median 17.2 mm | relief corr 0.364 gain 0.40 left 5.19 of 4.38 mm
+  wall_02_f0p2_h.obj                 near1 0.288 near2 0.477 near5 0.738 median 17.5 mm | relief corr 0.301 gain 0.40 left 6.13 of 4.38 mm
+  wall_02_f1p1_h.obj                 near1 0.276 near2 0.488 near5 0.786 median 17.4 mm | relief corr 0.381 gain 0.39 left 4.96 of 4.38 mm
+  wall_02_f1p2_h.obj                 near1 0.292 near2 0.495 near5 0.764 median 16.8 mm | relief corr 0.299 gain 0.39 left 6.06 of 4.38 mm
+tools/engine_eval/testdata/wall.dataset: 17 left-out frames, 194037 depth pixels, 24615 relief windows
+  wall_04_base_h.obj                 near1 0.251 near2 0.458 near5 0.792 median 19.3 mm | relief corr 0.381 gain 0.32 left 4.63 of 4.50 mm
+  wall_04_f0p1_h.obj                 near1 0.259 near2 0.468 near5 0.787 median 18.6 mm | relief corr 0.375 gain 0.31 left 4.64 of 4.50 mm
+  wall_04_f0p2_h.obj                 near1 0.276 near2 0.476 near5 0.767 median 18.0 mm | relief corr 0.330 gain 0.30 left 4.99 of 4.50 mm
+  wall_04_f1p1_h.obj                 near1 0.253 near2 0.464 near5 0.792 median 18.9 mm | relief corr 0.380 gain 0.31 left 4.59 of 4.50 mm
+  wall_04_f1p2_h.obj                 near1 0.257 near2 0.468 near5 0.788 median 18.6 mm | relief corr 0.359 gain 0.31 left 4.77 of 4.50 mm

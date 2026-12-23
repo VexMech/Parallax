@@ -2,7 +2,8 @@
 .SYNOPSIS
   Times Parallax's own engine on a phone: builds eval_parallax for arm64 with the NDK, replays scan
   datasets in /data/local/tmp/parallax_engine and pulls the timings back. Touches no app; the folder
-  on the phone is removed afterwards.
+  on the phone is removed afterwards. Stops if the app runs on the phone, as both would slow each other,
+  and before each timing waits until the phone is cool.
 
 .EXAMPLE
   powershell -ExecutionPolicy Bypass -File tools\engine_eval\android\run_parallax.ps1 -BuildOnly
@@ -68,6 +69,20 @@ $runs = @(@('4cm', '', '--res 0.04'), @('3cm', '', '--res 0.03'), @('2cm', '', '
 $Only = @($Only -split ',' | Where-Object { $_ })  # -File hands over a list as one text
 $Datasets = @($Datasets -split ',')
 if ($Only) { $runs = @($runs | Where-Object { $_[0] -in $Only }) }
+function Assert-Alone {
+  $app = & $adb -s $Serial shell "ps -A -o NAME | grep parallax"
+  if ($app) { throw "$app runs on the phone: try again later" }
+}
+function Wait-Cool {  # no throttling and a battery below 32 degrees; up to 10 minutes
+  foreach ($try in 1..40) {
+    Assert-Alone
+    $state = (& $adb -s $Serial shell "dumpsys thermalservice | grep -m1 'Thermal Status'; dumpsys battery | grep temperature") -join ' '
+    if ($state -match 'Status: 0.*temperature: (\d+)' -and [int]$Matches[1] -lt 320) { Write-Host "  $($state.Trim())"; return }
+    Start-Sleep 15
+  }
+  throw "the phone stays warm: $state"
+}
+Assert-Alone
 Invoke-Tool $adb @('-s', $Serial, 'shell', "mkdir -p $phone")
 try {
   foreach ($file in 'engine_test', 'eval_parallax') { Invoke-Tool $adb @('-s', $Serial, 'push', "$build\$file", "$phone/$file") }
@@ -76,14 +91,16 @@ try {
     Invoke-Tool $adb @('-s', $Serial, 'push', "$root\tools\engine_eval\testdata\$name.dataset", "$phone/$name.dataset")
     foreach ($run in $runs) {
       $id = "${name}_$($run[0])"
+      Wait-Cool
       Invoke-Tool $adb @('-s', $Serial, 'shell', "cd $phone && $($run[1]) ./eval_parallax --dataset $name.dataset --out $id $($run[2]) --live 1 --colour-scale 3 --no-mesh-files 1")
       foreach ($type in 'json', 'csv') { Invoke-Tool $adb @('-s', $Serial, 'pull', "$phone/$id.$type", "$Out\$id.$type") }
     }
     # after the scan: finer, full pictures
+    Wait-Cool
     Invoke-Tool $adb @('-s', $Serial, 'shell', "cd $phone && ./eval_parallax --dataset $name.dataset --out ${name}_rebuild --res 0.015 --no-mesh-files 1")
     Invoke-Tool $adb @('-s', $Serial, 'pull', "$phone/${name}_rebuild.json", "$Out\${name}_rebuild.json")
   }
-  Invoke-Tool $adb @('-s', $Serial, 'shell', "dumpsys thermalservice | grep -m1 'Thermal Status'")
+  Wait-Cool  # also: the app was not started meanwhile
 } finally {
   & $adb -s $Serial shell "rm -rf $phone"
 }
