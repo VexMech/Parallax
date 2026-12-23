@@ -6,7 +6,6 @@ import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.content.Context;
 import android.content.Intent;
-import android.content.SharedPreferences;
 import android.content.pm.ServiceInfo;
 import android.os.Build;
 import android.os.IBinder;
@@ -19,7 +18,8 @@ import com.lvonasek.arcore3dscanner.main.JNI;
 import java.io.File;
 
 /**
- * Runs saving and post-processing (rebuild, Tango3DR texturing, Poisson) of a scan.
+ * Runs saving and post-processing (rebuild, Tango3DR texturing, Poisson) of a scan, one job at a
+ * time. What is left to do for a scan is in ScanStore, not here.
  *
  * It is a foreground service of type dataSync ("local file processing"), so the system
  * does not stop it when the user leaves the app during the minutes the work can take
@@ -28,38 +28,20 @@ import java.io.File;
  *
  * Process lifetime (unchanged on purpose): the native side keeps all scan state in one
  * static object (static oc::App in app.cc), so every flow ends by restarting the
- * process. finish() and forceState() store the next step in the preferences
- * (SERVICE_RUNNING negative, SERVICE_LINK) and call System.exit(0); Android then
- * recreates the task and FileManager.onResume continues from the stored state. Replacing
- * this needs an explicit native Reset() first; see docs/TESTING.md.
+ * process: restart() calls System.exit(0), Android then recreates the task and
+ * FileManager.onResume goes on with what ScanStore has. Replacing this needs an explicit
+ * native Reset() first; see docs/TESTING.md.
  */
 public class Service extends android.app.Service
 {
-  public static final String SERVICE_LINK = "service_link";
-  public static final String SERVICE_RUNNING = "service_running";
-  /** Last native error of a finished job (JNI.takeError()), shown by FileManager. */
-  public static final String SERVICE_ERROR = "service_error";
-  /** Texturing failed: the link is the untextured model; keep the dataset as well. */
-  public static final String SERVICE_KEEP_DATASET = "service_keep_dataset";
-  public static final String SERVICE_SAVING_AS = "service_saving_as";
-  /** The dataset being made into a model, and how often that was started: see startAttempt. */
-  private static final String SERVICE_ATTEMPT_OF = "service_attempt_of";
-  private static final String SERVICE_ATTEMPT = "service_attempt";
-
-  public static final int SERVICE_NOT_RUNNING = 0;
-  public static final int SERVICE_POSTPROCESS = 1;
-  public static final int SERVICE_SAVE = 2;
-  public static final int SERVICE_PHOTOGRAMMETRY = 4;
-
   private static final String CHANNEL_ID = "processing";
   private static final int NOTIFICATION_ID = 1;
   private static final String TAG = "arcore_app";
 
   private static Runnable action;
+  private static File cancellable;
   private static String message;
   private static String messageNotification;
-  private static AbstractActivity parent;
-  private static boolean running;
   private static Service service;
 
   @Override
@@ -70,43 +52,35 @@ public class Service extends android.app.Service
     service = this;
     message = "";
 
-    // Started with startForegroundService: go to the foreground at once, whatever
-    // happens next (the system kills the app if this is not done within seconds).
-    startInForeground(messageNotification);
-
-    if ((parent == null) || (action == null)) {
-      // Restarted by the system after the process died: the job (a Runnable in the
-      // old process) is gone, so there is nothing to continue.
-      Log.w(TAG, "Service started without a job, stopping");
-      stopSelf();
-      return;
-    }
-    if ((getRunning(parent) == SERVICE_POSTPROCESS) || (getRunning(parent) == SERVICE_SAVE)) {
-      running = true;
-      new Thread(() -> {
-        while(running) {
-          setMessage(JNI.getEvent(Service.this.getResources()));
-          updateNotification();
-          try
-          {
-            Thread.sleep(1000);
-          } catch (Exception e)
-          {
-            e.printStackTrace();
-          }
-        }
-        message = "";
-      }, "service-progress").start();
-    }
-    Runnable job = action;
-    new Thread(job::run, "service-job").start();
   }
 
   @Override
   public int onStartCommand(Intent intent, int flags, int startId)
   {
-    // The job cannot survive the death of its process (see onCreate), so do not ask
-    // the system to restart the service.
+    // Started with startForegroundService: go to the foreground at once, whatever
+    // happens next (the system kills the app if this is not done within seconds).
+    startInForeground(messageNotification);
+    if (!isRunning()) {
+      Log.w(TAG, "Service started without a job, stopping");
+      stopSelf();
+      return START_NOT_STICKY;
+    }
+    new Thread(() -> {
+      while(isRunning()) {
+        setMessage(JNI.getEvent(Service.this.getResources()));
+        updateNotification();
+        try
+        {
+          Thread.sleep(1000);
+        } catch (Exception e)
+        {
+          e.printStackTrace();
+        }
+      }
+    }, "service-progress").start();
+    new Thread(Service::runJob, "service-job").start();
+    // The job cannot survive the death of its process, so do not ask the system to
+    // restart the service.
     return START_NOT_STICKY;
   }
 
@@ -161,199 +135,68 @@ public class Service extends android.app.Service
     }
   }
 
-  /** Remembers a native error of the finished job so FileManager can show it. */
-  private static void storeError(SharedPreferences.Editor e) {
-    String error = "";
-    try {
-      error = JNI.takeError();
-    } catch (Throwable t) {
-      // native library not loaded in this process: no native error to report
-    }
-    e.putString(SERVICE_ERROR, error);
-    if (!error.isEmpty())
-      Log.e(TAG, "Job finished with native error: " + error);
-  }
-
-  /** Like finish(link), and FileManager also keeps the scan's dataset (texturing failed). */
-  public static synchronized void finishKeepingDataset(String link)
-  {
-    Context context = service != null ? service : parent;
-    PreferenceManager.getDefaultSharedPreferences(context).edit().putBoolean(SERVICE_KEEP_DATASET, true).commit();
-    finish(link);
-  }
-
-  /** Whether the last job asked to keep the dataset. It stays set until reset(), so a save
-   *  that is interrupted and run again still keeps it. */
-  public static synchronized boolean isKeepDataset(Context context)
-  {
-    return PreferenceManager.getDefaultSharedPreferences(context).getBoolean(SERVICE_KEEP_DATASET, false);
-  }
-
   /**
-   * Post-processing of this dataset starts: 1, or more if the app was killed while it did the same
-   * before (reset() ends the count). The caller then takes simpler steps.
+   * Starts a job. toCancel: the scan the user may stop it for (see getCancellable), or null.
+   * False if another job is running.
    */
-  public static synchronized int startAttempt(Context context, String dataset)
+  public static synchronized boolean process(String text, AbstractActivity activity, File toCancel, Runnable job)
   {
-    SharedPreferences pref = PreferenceManager.getDefaultSharedPreferences(context);
-    boolean again = pref.getString(SERVICE_ATTEMPT_OF, "").equals(dataset);
-    int attempt = again ? pref.getInt(SERVICE_ATTEMPT, 0) + 1 : 1;
-    pref.edit().putString(SERVICE_ATTEMPT_OF, dataset).putInt(SERVICE_ATTEMPT, attempt).commit();
-    if (attempt > 1)
-      Log.w(TAG, "The app was killed while processing " + dataset + ", attempt " + attempt);
-    return attempt;
-  }
-
-  /** The dataset whose post-processing was cut off because the app was killed, or "". */
-  public static synchronized String getKilledJob(Context context)
-  {
-    if ((action != null) || (getRunning(context) != SERVICE_POSTPROCESS))
-      return "";
-    return PreferenceManager.getDefaultSharedPreferences(context).getString(SERVICE_ATTEMPT_OF, "");
-  }
-
-  /** Back to the state after the live scan was saved as `model`: post-processing is still to do. */
-  public static synchronized void repeatPostprocess(Context context, File model)
-  {
-    PreferenceManager.getDefaultSharedPreferences(context).edit().putInt(SERVICE_RUNNING, -SERVICE_SAVE)
-            .putString(SERVICE_LINK, model.getAbsolutePath()).commit();
-  }
-
-  /** The name (without extension) the finished scan is being saved as, "" if none: a save
-   *  that was interrupted goes on under the same name. Cleared by reset(). */
-  public static synchronized String getSavingAs(Context context)
-  {
-    return PreferenceManager.getDefaultSharedPreferences(context).getString(SERVICE_SAVING_AS, "");
-  }
-
-  public static synchronized void setSavingAs(Context context, String name)
-  {
-    PreferenceManager.getDefaultSharedPreferences(context).edit().putString(SERVICE_SAVING_AS, name).commit();
-  }
-
-  public static synchronized void finish(String link)
-  {
-    running = false;
-    Context context = service != null ? service : parent;
-    SharedPreferences.Editor e = PreferenceManager.getDefaultSharedPreferences(context).edit();
-    e.putInt(SERVICE_RUNNING, -Math.abs(getRunning(context)));
-    e.putString(SERVICE_LINK, link);
-    storeError(e);
-    e.commit();
-    if (service != null)
-      service.stopSelf();
-    // Deliberate process restart, see the class comment.
-    System.exit(0);
-  }
-
-  public static synchronized void forceState(AbstractActivity activity, String link, int state)
-  {
-    running = false;
-    SharedPreferences.Editor e = PreferenceManager.getDefaultSharedPreferences(activity).edit();
-    e.putInt(SERVICE_RUNNING, -Math.abs(state));
-    e.putString(SERVICE_LINK, link);
-    storeError(e);
-    e.commit();
-    // Deliberate process restart, see the class comment.
-    System.exit(0);
-  }
-
-  public static synchronized void interrupt() {
-    messageNotification = null;
-    message = null;
-  }
-
-  public static synchronized void process(String message, int serviceId, AbstractActivity activity, Runnable runnable)
-  {
-    action = runnable;
-    parent = activity;
-    messageNotification = message;
-
-    SharedPreferences.Editor e = PreferenceManager.getDefaultSharedPreferences(activity).edit();
-    e.putInt(SERVICE_RUNNING, serviceId);
-    e.putString(SERVICE_LINK, "");
-    e.putString(SERVICE_ERROR, "");
-    e.putBoolean(SERVICE_KEEP_DATASET, false); //a new job: nothing of an earlier save applies
-    e.putString(SERVICE_SAVING_AS, "");
-    if (serviceId == SERVICE_SAVE)
-      e.remove(SERVICE_ATTEMPT_OF); //a new scan in the same place
-    e.commit();
+    if (action != null)
+      return false;
+    action = job;
+    cancellable = toCancel;
+    message = "";
+    messageNotification = text;
     activity.runOnUiThread(() -> {
       try {
         activity.startForegroundService(new Intent(activity, Service.class));
       } catch (IllegalStateException notAllowed) {
         // ForegroundServiceStartNotAllowedException (Android 12+, a subclass) when the
         // app is already in the background, e.g. Home pressed during the save flow. Run
-        // the job anyway, without the service (as before step 3); finish() and reset()
-        // work without a service instance.
+        // the job anyway, without the service (as before step 3).
         Log.e(TAG, "Foreground service not allowed, running the job without it", notAllowed);
-        setMessage(""); // getMessage() == null would make FileManager say "failed"
-        Runnable job = action;
-        new Thread(job::run, "service-job").start();
+        new Thread(Service::runJob, "service-job").start();
       }
     });
+    return true;
   }
 
-  public static synchronized String getLink(Context context)
+  private static void runJob()
   {
-    SharedPreferences pref = PreferenceManager.getDefaultSharedPreferences(context);
-    return pref.getString(SERVICE_LINK, "");
+    action.run();
+    synchronized (Service.class) {
+      action = null;
+      if (service != null)
+        service.stopSelf();
+    }
   }
 
-  /** The native error the last job finished with, or "" (and clears it). */
-  public static synchronized String takeError(Context context)
+  /** Ends a job that used the native code. Deliberate process restart, see the class comment. */
+  public static synchronized void restart()
   {
-    SharedPreferences pref = PreferenceManager.getDefaultSharedPreferences(context);
-    String error = pref.getString(SERVICE_ERROR, "");
-    if (!error.isEmpty())
-      pref.edit().putString(SERVICE_ERROR, "").apply();
-    return error;
+    if (service != null)
+      service.stopSelf();
+    System.exit(0);
+  }
+
+  public static synchronized boolean isRunning()
+  {
+    return action != null;
+  }
+
+  /** The scan whose processing may be stopped now, or null. */
+  public static synchronized File getCancellable()
+  {
+    return cancellable;
   }
 
   public static synchronized String getMessage()
   {
-    if (messageNotification == null)
-      return null;
-    if (message == null)
-      return null;
     return messageNotification + "\n" + message;
-  }
-
-  public static synchronized int getRunning(Context context)
-  {
-    SharedPreferences pref = PreferenceManager.getDefaultSharedPreferences(context);
-    return pref.getInt(SERVICE_RUNNING, SERVICE_NOT_RUNNING);
   }
 
   private static synchronized void setMessage(String msg)
   {
     message = msg;
-  }
-
-  public static synchronized void setMessageNotification(String msg)
-  {
-    messageNotification = msg;
-  }
-
-  public static synchronized void reset(Context context)
-  {
-    // Was service.stopService(new Intent(parent, ...)): a NullPointerException when
-    // called in a new process (parent == null), seen on the phone after every scan.
-    try
-    {
-      context.stopService(new Intent(context, Service.class));
-    } catch(Exception e)
-    {
-      e.printStackTrace();
-    }
-    SharedPreferences.Editor e = PreferenceManager.getDefaultSharedPreferences(context).edit();
-    e.putInt(SERVICE_RUNNING, SERVICE_NOT_RUNNING);
-    e.putString(SERVICE_LINK, "");
-    e.remove(SERVICE_ATTEMPT_OF);
-    e.remove(SERVICE_ATTEMPT);
-    //the finished job is done with: in the same commit, so a kill cannot leave half of it
-    e.putBoolean(SERVICE_KEEP_DATASET, false);
-    e.putString(SERVICE_SAVING_AS, "");
-    e.commit();
   }
 }

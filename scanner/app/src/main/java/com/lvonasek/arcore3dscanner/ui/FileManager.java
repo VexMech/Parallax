@@ -32,14 +32,15 @@ import com.lvonasek.arcore3dscanner.R;
 import com.lvonasek.arcore3dscanner.ml.AiDepth;
 import com.lvonasek.arcore3dscanner.main.Exporter;
 import com.lvonasek.arcore3dscanner.main.Main;
+import com.lvonasek.arcore3dscanner.main.ScanStore;
 import com.lvonasek.utils.Compatibility;
 import com.lvonasek.utils.IO;
 
 import java.io.File;
-import java.text.SimpleDateFormat;
 import java.util.ArrayList;
-import java.util.Date;
-import java.util.Locale;
+import java.util.Collections;
+import java.util.HashSet;
+import java.util.Set;
 
 public class FileManager extends AbstractActivity implements View.OnClickListener {
   private FileAdapter mAdapter;
@@ -57,8 +58,10 @@ public class FileManager extends AbstractActivity implements View.OnClickListene
   private View mShare;
   private static boolean allowedToAskForPermissions = true;
   private static boolean sArCoreMessageShown = false;
-  // finishScanning is moving the scan into Documents (Back must not exit then)
-  private static volatile boolean sSaving = false;
+  // scans this process could not save: not tried again until the user says so
+  private static final Set<String> sNotSaved = Collections.synchronizedSet(new HashSet<>());
+  private Dialog mNotSaved;
+  private final Runnable mUpdate = this::proceed;
   private boolean mArCoreInstallRequested = false;
   private static final int NOTIFICATION_PERMISSION_CODE = 1988;
 
@@ -107,12 +110,9 @@ public class FileManager extends AbstractActivity implements View.OnClickListene
   {
     if (AiDepth.cancelIfRunning(this))
       return; // optional AI depth (step 5): skip it, the post-processing goes on without it
-    if (sSaving) {
-      //the model is being moved into Documents: exiting now would leave it half-saved
-      Toast.makeText(this, R.string.saving, Toast.LENGTH_SHORT).show();
-      return;
-    }
-    if (mProgress.getVisibility() == View.VISIBLE) {
+    if (Service.isRunning()) {
+      moveTaskToBack(true);
+    } else if (mProgress.getVisibility() == View.VISIBLE) {
       System.exit(0);
     } else if (mAdapter.hasParent()) {
       mAdapter.toParent();
@@ -137,6 +137,7 @@ public class FileManager extends AbstractActivity implements View.OnClickListene
   protected void onPause()
   {
     ScanImporter.setOnFinished(null);
+    mText.removeCallbacks(mUpdate);
     super.onPause();
   }
 
@@ -152,65 +153,99 @@ public class FileManager extends AbstractActivity implements View.OnClickListene
         mText.setVisibility(mAdapter.getCount() == 0 ? View.VISIBLE : View.GONE);
       }
     });
+    proceed();
+  }
+
+  /** Shows the running job, else goes on with a scan that is not finished, else shows the model the
+   *  last job saved, else the list. */
+  void proceed()
+  {
+    mText.removeCallbacks(mUpdate);
     mAdd.setVisibility(View.VISIBLE);
     mCancel.setVisibility(View.GONE);
     mProgress.setVisibility(View.GONE);
-
-    //the app was killed during the post-processing: do it again, in simpler steps (see Main)
-    String killed = Service.getKilledJob(this);
-    if (killed.endsWith(Exporter.EXT_DATASET)) {
-      mAdd.setVisibility(View.GONE);
-      showProgress();
-      startActivity(new Intent(this, Main.class).putExtra(FILE_KEY, killed));
+    if (Service.isRunning()) {
+      showJob();
       return;
-    } else if (!killed.isEmpty())
-      Service.repeatPostprocess(this, new File(killed, "model" + Exporter.EXT_OBJ));
+    }
+    String text = takeResult(RESULT_TEXT_KEY);
+    if (!text.isEmpty())
+      Toast.makeText(this, text, Toast.LENGTH_LONG).show();
+    boolean notSaved = false;
+    for (File scan : getStore().unfinished()) {
+      if (!sNotSaved.contains(scan.getName()) && finishScan(scan))
+        return;
+      notSaved |= sNotSaved.contains(scan.getName());
+    }
+    String saved = takeResult(RESULT_KEY);
+    if (new File(saved).exists() && !saved.endsWith(Exporter.EXT_DATASET)) {
+      showProgress();
+      startActivity(new Intent(this, Main.class).putExtra(FILE_KEY, saved));
+      return;
+    }
+    if (notSaved)
+      showNotSaved();
+    setupPermissions();
+  }
 
-    int service = Service.getRunning(this);
-    if (service > Service.SERVICE_NOT_RUNNING) {
-      mAdd.setVisibility(View.GONE);
-      mCancel.setVisibility(View.VISIBLE);
-      mList.setVisibility(View.GONE);
-      mText.setVisibility(View.VISIBLE);
-      mText.setText("");
-      new Thread(() -> {
-        while(true) {
-          try
-          {
-            Thread.sleep(1000);
-          } catch (Exception e)
-          {
-            e.printStackTrace();
-          }
-          FileManager.this.runOnUiThread(() -> {
-            if (Service.getMessage() == null)
-              mText.setText(getString(R.string.failed));
-            else
-              mText.setText(getString(R.string.working) + "\n\n" + Service.getMessage());
-          });
-        }
-      }).start();
-    } else if (Service.getRunning(this) < Service.SERVICE_NOT_RUNNING)
-    {
-      showServiceError();
-      service = Math.abs(Service.getRunning(this));
-      mAdd.setVisibility(View.GONE);
-      if (service != Service.SERVICE_SAVE) {
-        mCancel.setVisibility(View.VISIBLE);
-        mList.setVisibility(View.GONE);
-        mText.setVisibility(View.VISIBLE);
-      }
-      boolean paused = service == Service.SERVICE_SAVE;
-      int text = paused ? R.string.paused : R.string.finished;
-      mText.setText(getString(text) + "\n" + getString(R.string.turn_off));
-      if (service == Service.SERVICE_SAVE) {
+  private void showJob()
+  {
+    mAdd.setVisibility(View.GONE);
+    mList.setVisibility(View.GONE);
+    File scan = Service.getCancellable();
+    boolean cancellable = (scan != null) && getStore().getTodo(scan).equals(ScanStore.PROCESS);
+    mCancel.setVisibility(cancellable ? View.VISIBLE : View.GONE);
+    mText.setVisibility(View.VISIBLE);
+    mText.setText(getString(R.string.working) + "\n\n" + Service.getMessage());
+    mText.postDelayed(mUpdate, 1000);
+  }
+
+  /** The next step of a scan that is not completely in Documents. False if there is none. */
+  private boolean finishScan(File scan)
+  {
+    ScanStore store = getStore();
+    if (store.getTodo(scan).equals(ScanStore.PROCESS)) {
+      if (store.startAttempt(scan)) {
         showProgress();
-        startActivity(new Intent(this, Main.class));
-      } else if ((service == Service.SERVICE_POSTPROCESS) || (service == Service.SERVICE_PHOTOGRAMMETRY)) {
-        finishScanning();
+        startActivity(new Intent(this, Main.class).putExtra(FILE_KEY, scan.getPath()));
+        return true;
       }
-    } else
-      setupPermissions();
+      Toast.makeText(this, R.string.processing_failed, Toast.LENGTH_LONG).show();
+      if (!store.giveUp(scan))
+        sNotSaved.add(scan.getName());
+      if (!store.isUnfinished(scan) || sNotSaved.contains(scan.getName()))
+        return false;
+    }
+    Service.process(getString(R.string.saving), this, null, () -> {
+      if (!saveScan(this, scan))
+        sNotSaved.add(scan.getName());
+    });
+    showJob();
+    return true;
+  }
+
+  /** Scans that could not be saved: the user can free some storage and try again, or delete them. */
+  private void showNotSaved()
+  {
+    AlertDialog.Builder dialog = new AlertDialog.Builder(this);
+    dialog.setTitle(R.string.app_name);
+    dialog.setMessage(R.string.scan_not_saved);
+    dialog.setPositiveButton(R.string.try_again, (d, which) -> {
+      sNotSaved.clear();
+      proceed();
+    });
+    dialog.setNeutralButton(R.string.scan_not_saved_delete, (d, which) ->
+            CommonDialogs.confirmDialog(this, R.string.scan_not_saved_delete, () -> new Thread(() -> {
+              for (File scan : getStore().unfinished())
+                if (sNotSaved.contains(scan.getName()))
+                  getStore().remove(scan);
+            }).start()));
+    dialog.setNegativeButton(R.string.later, null);
+    if (mNotSaved != null)
+      mNotSaved.dismiss();
+    mNotSaved = dialog.create();
+    mNotSaved.getWindow().setBackgroundDrawable(getDrawable(R.drawable.background_dialog));
+    mNotSaved.show();
   }
 
   public void refreshUI()
@@ -272,17 +307,9 @@ public class FileManager extends AbstractActivity implements View.OnClickListene
     new Thread(() -> {
 
       //update file structure
-      //scans that could not be saved to Documents earlier: try again
-      for (File dir : listUnsavedScans()) {
-        File saved = saveUnsavedScan(dir);
-        runOnUiThread(() -> Toast.makeText(this, saved != null ?
-                getString(R.string.scan_saved_later) + " " + saved.getName() :
-                getString(R.string.scan_not_saved), Toast.LENGTH_LONG).show());
-      }
-
-      Exporter.recoverBackups(new File(getScansPath()));
+      getStore().sweep();
       if (!ScanImporter.isRunning())
-        ScanImport.sweep(new File(getScansPath())); //an import killed half-way
+        ScanImport.sweep(new File(getScansPath())); //an import or a save killed half-way
       Exporter.makeStructure(getScansPath());
 
       //get list of files
@@ -470,15 +497,6 @@ public class FileManager extends AbstractActivity implements View.OnClickListene
     requestPermissions(new String[] {Manifest.permission.POST_NOTIFICATIONS}, NOTIFICATION_PERMISSION_CODE);
   }
 
-  /** Shows the native error the last save/post-processing job ended with, if any. */
-  private void showServiceError() {
-    String error = Service.takeError(this);
-    if (error.isEmpty())
-      return;
-    // A toast, because the next screen (Main) usually opens right away.
-    Toast.makeText(this, getString(R.string.native_error) + "\n" + error, Toast.LENGTH_LONG).show();
-  }
-
   public void showProgress()
   {
     try {
@@ -516,8 +534,9 @@ public class FileManager extends AbstractActivity implements View.OnClickListene
     } else if (id == R.id.service_cancel) {
       if (AiDepth.cancelIfRunning(this))
         return; // optional AI depth (step 5): skip it, the post-processing goes on without it
-      Service.reset(this);
-      System.exit(0);
+      File scan = Service.getCancellable();
+      if ((scan != null) && getStore().cancel(scan))
+        Service.restart();
     } else if (id == R.id.settings) {
       startActivity(new Intent(this, Settings.class));
     }
@@ -577,78 +596,6 @@ public class FileManager extends AbstractActivity implements View.OnClickListene
 
       startActivity(new Intent(FileManager.this, Main.class));
     });
-  }
-
-  private void finishScanning()
-  {
-    mCancel.setVisibility(View.GONE);
-    showProgress();
-    //a save that was interrupted (process killed) goes on under the name it started with
-    String previous = Service.getSavingAs(this);
-    final String filename = !previous.isEmpty() ? previous :
-            new SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(new Date());
-    Service.setSavingAs(this, filename);
-    String text = getString(R.string.data_saved) + " " + filename;
-    Toast.makeText(this, text, Toast.LENGTH_LONG).show();
-
-    sSaving = true;
-    new Thread(() -> {
-      try {
-        saveScan(filename);
-      } finally {
-        sSaving = false;
-      }
-    }).start();
-  }
-
-  /** finishScanning's work (off the UI thread). Runs again on the next start if the process
-   *  was killed during it: the scan's state (link, keep-dataset flag) is cleared at the end,
-   *  and Exporter.export resumes a model that was partly moved. */
-  private void saveScan(String filename)
-  {
-    File file = new File(Service.getLink(FileManager.this));
-    boolean keepDataset = Service.isKeepDataset(FileManager.this);
-    boolean later = isPostProcessLaterOn(FileManager.this);
-    File temp = new File(file.getParent());
-    //the model file is moved last: if it is gone from the scan folder and in Documents under
-    //this name, an interrupted earlier run saved it and only the dataset part is left to do
-    String ext = file.getName().endsWith(Exporter.EXT_PLY) ? Exporter.EXT_PLY : Exporter.EXT_OBJ;
-    File saved = new File(getScansPath(), filename + ext);
-    boolean alreadySaved = !file.exists() && saved.isFile();
-    File file2save = alreadySaved ? saved : Exporter.export(file, filename);
-
-    if (file2save == null) {
-      //nothing was deleted: keep the scan where the next scan does not remove it, and
-      //save it again the next time the list opens (refreshUI); a dataset that is
-      //already in Documents (post-process later) needs nothing
-      if (!later)
-        keepUnsavedScan(temp, (keepDataset ? "modeldataset:" : "model:") + file.getName());
-      Service.reset(FileManager.this);
-      runOnUiThread(() -> {
-        Toast.makeText(this, R.string.scan_not_saved, Toast.LENGTH_LONG).show();
-        refreshUI();
-      });
-      return;
-    }
-    if (alreadySaved)
-      Log.w(TAG, file + " was saved before the app was stopped; finishing the rest");
-
-    //remove temp dir, or keep it as a dataset when texturing failed
-    if (!later) {
-      if (!keepDataset)
-        deleteRecursive(temp);
-      else if (saveDataset(temp, filename) == null)
-        keepUnsavedScan(temp, "dataset:" + filename);
-    }
-    if (keepDataset)
-      runOnUiThread(() -> Toast.makeText(this, R.string.texturing_failed, Toast.LENGTH_LONG).show());
-
-    //finish
-    Service.reset(FileManager.this);
-    Intent intent = new Intent(FileManager.this, Main.class);
-    intent.putExtra(FILE_KEY, file2save.getAbsolutePath());
-    runOnUiThread(this::showProgress);
-    startActivity(intent);
   }
 
   public void setColumns(int count) {

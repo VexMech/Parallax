@@ -168,6 +168,7 @@ namespace oc {
             //from here on Back does not skip the AI depth any more; if it just did, it counts
             if (options.ai && !ai_state.compare_exchange_strong(running, AI_IDLE)) with_ai = false;
             ai_state = AI_IDLE;
+            r->texturize.SetEvent("");   // no "AI depth" and nothing to skip any more
             if (!with_ai) {
                 engine.Clear();
                 FuseAligned(r, model, count, width, height, state, nullptr, engine);

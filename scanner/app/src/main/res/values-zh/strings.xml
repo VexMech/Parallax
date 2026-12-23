@@ -136,12 +136,8 @@
     <!-- Service !-->
     <string name="action_cancel">取消进程</string>
     <string name="enter_filename">输入文件名</string>
-    <string name="failed">处理失败，扫描数据丢失!</string>
-    <string name="finished">处理结束</string>
-    <string name="paused">暂停扫描</string>
     <string name="postprocessing">计算模型…</string>
     <string name="saving">保存模型…</string>
-    <string name="turn_off">你可以退出APP且不丢失任何数据.</string>
     <string name="warning">警告</string>
     <string name="working">这个APP正在运行，请不要关机或运行其他的AR软件.</string>
 

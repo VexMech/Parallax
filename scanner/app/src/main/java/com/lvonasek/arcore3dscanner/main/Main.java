@@ -29,6 +29,7 @@ import android.widget.ProgressBar;
 import android.widget.RelativeLayout;
 import android.widget.SeekBar;
 import android.widget.TextView;
+import android.widget.Toast;
 
 import androidx.core.content.FileProvider;
 
@@ -43,14 +44,13 @@ import com.lvonasek.record.Recorder;
 import com.lvonasek.utils.Compass;
 import com.lvonasek.utils.Compatibility;
 import com.lvonasek.utils.GPS;
+import com.lvonasek.utils.IO;
 import com.lvonasek.arcore3dscanner.BuildConfig;
 
 
 import java.io.File;
 import java.io.FileOutputStream;
-import java.text.SimpleDateFormat;
 import java.util.ArrayList;
-import java.util.Date;
 
 import javax.microedition.khronos.egl.EGLConfig;
 import javax.microedition.khronos.opengles.GL10;
@@ -62,7 +62,8 @@ public class Main extends AbstractActivity implements View.OnClickListener,
   private GPS mGPS;
   private ProgressBar mProgress;
   private GLESSurfaceView mGLView;
-  private String mToLoad, mToPostprocess, mOpenedFile;
+  private String mToLoad, mOpenedFile;
+  private File mScan; //the scan to make a model of (see ScanStore)
   private boolean m3drRunning = false;
 
   private FrameLayout mHandMotionView;
@@ -138,13 +139,16 @@ public class Main extends AbstractActivity implements View.OnClickListener,
   }
 
   void bindAR() {
+    if (mScan != null) {
+      processScan();
+      return;
+    }
     int mode = getARMode();
     if (!isFaceModeOn(this)) {
       runOnUiThread(() -> mViewButton.setVisibility(View.VISIBLE));
     }
 
-    boolean texturize = (mToPostprocess != null) || (Math.abs(Service.getRunning(this)) == Service.SERVICE_SAVE);
-    double res = mRes, dmin = 0.01f, dmax = 7;
+    double res = mRes, dmin = 0.01f;
     mCameraControl.setOffset(0);
     if (mRes > 0.0099f) {
       mCameraControl.setOffset(mRes * 100);
@@ -155,39 +159,58 @@ public class Main extends AbstractActivity implements View.OnClickListener,
     SharedPreferences pref = PreferenceManager.getDefaultSharedPreferences(this);
     mAnchors      = pref.getBoolean(getString(R.string.pref_anchor), false);
     int noise     = Integer.parseInt(pref.getString(getString(R.string.pref_noise), "9"));
-    boolean analy = pref.getBoolean(getString(R.string.pref_subset), false);
     boolean clear = pref.getBoolean(getString(R.string.pref_clear), true);
     boolean disto = false;
     boolean poses = pref.getBoolean(getString(R.string.pref_slow), false);
     boolean offst = pref.getBoolean(getString(R.string.pref_offset), true) && !poses;
     boolean holes = mode == 3; // HUAWEI_SFM
-    boolean flash = pref.getBoolean(getString(R.string.pref_flash), false) && !isFaceModeOn(this) && !texturize;
-    boolean poiss = pref.getBoolean(getString(R.string.pref_poisson), false);
-    dmax = Integer.parseInt(pref.getString(getString(R.string.pref_limit), "4"));
+    boolean flash = pref.getBoolean(getString(R.string.pref_flash), false) && !isFaceModeOn(this);
+    double dmax = Integer.parseInt(pref.getString(getString(R.string.pref_limit), "4"));
 
     if (pref.getBoolean(getString(R.string.pref_gps), false)) {
       mGPS = new GPS();
       mGPS.start(this, 100);
     }
 
-    if (texturize) {
-      m3drRunning = false;
-      mIgnoreSaving = true;
-    } else if (!isFaceModeOn(this)) {
+    if (!isFaceModeOn(this)) {
       m3drRunning = true;
-      //a scan that could not be saved to Documents is kept, not deleted (FileManager
-      //saves it again); keepUnsavedScan renames it away from the live dataset
-      if (isUnsavedScan(getTempPath()))
-        keepUnsavedScan(getTempPath(), "");
-      if (!isUnsavedScan(getTempPath()))
-        deleteRecursive(getTempPath());
-      getTempPath().mkdirs();
+      if (!getStore().prepareLive()) {
+        showAndroidBugDialog();
+        return;
+      }
+      new Thread(getStore()::sweep).start();
       // the live dataset of app versions before step 4 (Documents/Parallax/dataset):
       // those versions deleted it when the next scan started too
       if (getLegacyTempPath().exists() && !getLegacyTempPath().equals(getTempPath()))
         deleteRecursive(getLegacyTempPath());
     }
 
+    //the model must end up in Documents/Parallax: check that it can be written
+    //there before scanning (the live dataset is in app-specific storage)
+    if (!isDocumentsWritable()) {
+      showAndroidBugDialog();
+      return;
+    }
+    JNI.setDebugFailures(getDebugFailures().getBytes());
+
+    JNI.motionTrackingMessages = !isFaceModeOn(this);
+    setTextureParams(pref);
+    if (!JNI.onARServiceConnected(this, res, dmin, dmax, noise, holes, poses, disto, offst,
+                              flash, mode, clear, getTempPath().getAbsolutePath().getBytes())) {
+      showAndroidBugDialog();
+      return;
+    }
+    JNI.onToggleButtonClicked(m3drRunning);
+    mCameraControl.updateView();
+    if (m3drRunning) {
+      runOnUiThread(() -> mHandMotionView.setVisibility(View.VISIBLE));
+    }
+
+    runOnUiThread(() -> mProgress.setVisibility(View.GONE));
+    mInitialised = true;
+  }
+
+  private void setTextureParams(SharedPreferences pref) {
     int decimation = Integer.parseInt(pref.getString(getString(R.string.pref_decimation), "1"));
     ActivityManager actManager = (ActivityManager) getSystemService(Context.ACTIVITY_SERVICE);
     ActivityManager.MemoryInfo memInfo = new ActivityManager.MemoryInfo();
@@ -202,99 +225,75 @@ public class Main extends AbstractActivity implements View.OnClickListener,
         texture_max = 4;
         break;
     }
-    int texture_res = 2048;
+    JNI.setTextureParams(decimation, 2048, texture_max);
+  }
 
-    //the model must end up in Documents/Parallax: check that it can be written
-    //there before scanning (the live dataset is in app-specific storage)
-    if (!isDocumentsWritable()) {
-      showAndroidBugDialog();
+  /** Makes a model of the finished scan mScan, then saves it. Needs no camera and no ARCore. */
+  private void processScan() {
+    if (Service.isRunning()) {
+      finish();
       return;
     }
+    ScanStore store = getStore();
+    File frames = store.getFrames(mScan);
+    SharedPreferences pref = PreferenceManager.getDefaultSharedPreferences(this);
+    int attempt = store.getAttempt(mScan);
+    int noise = Integer.parseInt(pref.getString(getString(R.string.pref_noise), "9"));
+    double limit = Integer.parseInt(pref.getString(getString(R.string.pref_limit), "4"));
+    boolean twoPass = pref.getBoolean(getString(R.string.pref_subset), false);
+    boolean poisson = pref.getBoolean(getString(R.string.pref_poisson), false);
+    String mode = frames.equals(mScan) ? "" : pref.getString(getString(R.string.pref_mode), "");
     JNI.setDebugFailures(getDebugFailures().getBytes());
-
-    String t = mToPostprocess != null ? mToPostprocess : getTempPath().getAbsolutePath();
-    JNI.motionTrackingMessages = !isFaceModeOn(this);
-    JNI.setTextureParams(decimation, texture_res, texture_max);
-    if (!JNI.onARServiceConnected(this, res, dmin, dmax, noise, holes, poses, disto, offst,
-                              flash, mode, clear, t.getBytes())) {
-      showAndroidBugDialog();
+    setTextureParams(pref);
+    if (!JNI.onARServiceConnected(this, mRes, 0.01, limit, noise, false, false, false, false,
+                                  false, -1, true, frames.getAbsolutePath().getBytes())) {
+      giveUp();
       return;
     }
-    JNI.onToggleButtonClicked(m3drRunning);
-    mCameraControl.updateView();
-    final File input = new File(Service.getLink(Main.this));
-    final File obj = new File(getTempPath(), System.currentTimeMillis() + Exporter.EXT_OBJ);
+    Service.process(getString(R.string.postprocessing), this, mScan, () -> {
+      mGLView.stop();
+      finish();
+      JNI.motionTrackingMessages = false;
+      File result = store.prepareResult(mScan), model;
+      boolean complete = true;
+      if (mode.equals("exp_floorplan")) {
+        JNI.extract((result + "/").getBytes(), Exporter.EXPORT_TYPE_FLOORPLAN);
+        model = new File(result, "floorplan.obj");
+      } else if (mode.equals("exp_pointcloud")) {
+        JNI.onUndoButtonClicked(false, true);
+        model = new File(result, "pointcloud.ply");
+        JNI.extract(model.getAbsolutePath().getBytes(), Exporter.EXPORT_TYPE_POINTCLOUD);
+      } else {
+        // The final model comes from our own engine, which replays the scan. If that fails, or if the
+        // app was killed while doing it (most likely out of memory), the Tango3DR model is used: the
+        // one of the live scan, else replayed. Killed again: no texturing. So every scan ends up saved.
+        File mesh = new File(result, "mesh.obj");
+        model = new File(result, System.currentTimeMillis() + Exporter.EXT_OBJ);
+        boolean rebuilt = (attempt == 1) && AiDepth.rebuild(this, mesh, Math.min(0.02, Math.abs(mRes)), limit);
+        if (!rebuilt && !ScanStore.copyModel(new File(frames, "model.obj"), mesh) && (attempt < 3)) {
+          JNI.onUndoButtonClicked(false, false);
+          JNI.save(mesh.getAbsolutePath().getBytes());
+        }
+        boolean textured = (attempt < 3) && mesh.exists() &&
+                JNI.texturize(mesh.getAbsolutePath().getBytes(), model.getAbsolutePath().getBytes(), poisson, twoPass);
+        if (!textured)
+          model = mesh;
+        complete = rebuilt && textured;
+      }
+      if (!complete)
+        Log.e(TAG, "Not everything worked (attempt " + attempt + "): saving " + model.getName());
+      if (!model.exists())
+        giveUp();
+      if (store.setModel(mScan, model, !complete))
+        saveScan(this, mScan);
+      Service.restart();
+    });
+  }
 
-    if (m3drRunning) {
-      runOnUiThread(() -> mHandMotionView.setVisibility(View.VISIBLE));
-    }
-
-    if (texturize) {
-      final double dlimit = dmax;
-      String export = pref.getString(getString(com.lvonasek.arcore3dscanner.R.string.pref_mode), "realtime");
-      Service.process(getString(R.string.postprocessing), Service.SERVICE_POSTPROCESS,
-              Main.this, () -> {
-                mGLView.stop();
-                finish();
-
-                JNI.motionTrackingMessages = false;
-                if (export.compareTo("exp_floorplan") == 0) {
-                  String path = mToPostprocess + "/";
-                  JNI.extract(path.getBytes(), Exporter.EXPORT_TYPE_FLOORPLAN);
-                  Service.finish(path + "floorplan.obj");
-                } else if (export.compareTo("exp_pointcloud") == 0) {
-                  if (mToPostprocess != null) {
-                    JNI.onUndoButtonClicked(false, true);
-                  }
-                  String path = mToPostprocess + "/";
-                  JNI.extract((path + "pointcloud.ply").getBytes(), Exporter.EXPORT_TYPE_POINTCLOUD);
-                  Service.finish(path + "pointcloud.ply");
-                } else {
-                  File i = input;
-                  File o = obj;
-                  if (mToPostprocess != null) {
-                    i = new File(mToPostprocess, "model" + Exporter.EXT_OBJ);
-                    o = new File(mToPostprocess, System.currentTimeMillis() + Exporter.EXT_OBJ);
-                  }
-                  // The final model comes from our own engine, which replays the dataset. If that fails,
-                  // or if the app was killed while doing it (most likely out of memory; FileManager then
-                  // comes back here), the Tango3DR model is used: the one of the live scan, or replayed.
-                  // Killed again: no texturing. So every scan ends up saved.
-                  int attempt = Service.startAttempt(Main.this, t);
-                  boolean rebuilt = (attempt == 1) && !isFaceModeOn(Main.this) &&
-                          AiDepth.rebuild(Main.this, i, Math.min(0.02, Math.abs(mRes)), dlimit);
-                  if (!rebuilt && (attempt < 3) && ((mToPostprocess != null) || (attempt > 1))) {
-                    JNI.onUndoButtonClicked(false, false);
-                    if (!JNI.save(i.getAbsolutePath().getBytes()) && (mToPostprocess != null)) {
-                      Service.reset(Main.this);
-                      System.exit(0);
-                    }
-                  }
-                  if (!i.exists()) { // killed even while replaying a dataset: it stays as it is
-                    Service.reset(Main.this);
-                    System.exit(0);
-                  }
-                  boolean textured = (attempt < 3) &&
-                          JNI.texturize(i.getAbsolutePath().getBytes(), o.getAbsolutePath().getBytes(), poiss, analy);
-                  AiDepth.removePoissonIntermediate(i); // not part of a kept or exported dataset
-                  if (textured) {
-                    Service.finish(o.getAbsolutePath());
-                  } else if (mToPostprocess == null) {
-                    //texturing failed (reported): save the untextured model and keep
-                    //the scan as a dataset that can be processed again
-                    Log.e(TAG, "Texturing failed, saving the untextured model and the dataset");
-                    Service.finishKeepingDataset(i.getAbsolutePath());
-                  } else {
-                    //the dataset is already in Documents: save the untextured model
-                    Log.e(TAG, "Texturing failed, saving the untextured model");
-                    Service.finish(i.getAbsolutePath());
-                  }
-                }
-              });
-    } else {
-      Main.this.runOnUiThread(() -> mProgress.setVisibility(View.GONE));
-    }
-    mInitialised = true;
+  private void giveUp() {
+    setResult(this, null, getString(R.string.processing_failed));
+    getStore().giveUp(mScan);
+    Service.restart();
   }
 
   @Override
@@ -394,20 +393,23 @@ public class Main extends AbstractActivity implements View.OnClickListener,
 
     //open file
     mToLoad = null;
-    mToPostprocess = null;
     String filename = getIntent().getStringExtra(FILE_KEY);
     if ((filename != null) && (filename.length() > 0))
     {
       m3drRunning = false;
       try
       {
-        if (filename.endsWith(Exporter.EXT_DATASET)) {
+        if (getStore().isUnfinished(new File(filename))) {
+          if (savedInstanceState != null) { //killed while it was shown: FileManager goes on
+            finish();
+            return;
+          }
+          mScan = new File(filename);
           mLayoutView.setVisibility(View.GONE);
           mLayoutRec.setVisibility(View.GONE);
           mLayoutWait.setVisibility(View.VISIBLE);
           mRes = getResolution(this);
           mProgress.setVisibility(View.VISIBLE);
-          mToPostprocess = filename;
           return;
         }
         else if (new File(filename).isFile())
@@ -495,8 +497,8 @@ public class Main extends AbstractActivity implements View.OnClickListener,
         CommonDialogs.confirmDialog(this, R.string.scan_finish, new Runnable() {
           @Override
           public void run() {
-            save();
-            finish();
+            if (save())
+              finish();
           }
         });
       }
@@ -564,6 +566,8 @@ public class Main extends AbstractActivity implements View.OnClickListener,
 
   @Override
   public void onBackPressed() {
+    if (mScan != null)
+      return; //the job is just starting
     if (mARBinded && !isFaceModeOn(this)) {
       pauseScanning();
       if (JNI.getScanSize() > 0) {
@@ -600,8 +604,10 @@ public class Main extends AbstractActivity implements View.OnClickListener,
       mGPS.stop();
     }
 
-    //do not do anything if returned from VR
-    if (mIgnoreSaving) {
+    //do not do anything if returned from VR, or if the model is made by the service
+    if (mScan != null) {
+      return;
+    } else if (mIgnoreSaving) {
       mIgnoreSaving = false;
     }
 
@@ -797,8 +803,7 @@ public class Main extends AbstractActivity implements View.OnClickListener,
 
   @Override
   public synchronized void onDrawFrame(GL10 gl) {
-    boolean texturize = (mToPostprocess != null) || (Math.abs(Service.getRunning(this)) == Service.SERVICE_SAVE);
-    if (texturize) {
+    if ((mScan != null) || Service.isRunning()) {
       return;
     }
 
@@ -878,7 +883,8 @@ public class Main extends AbstractActivity implements View.OnClickListener,
     }
   }
 
-  private void save()
+  /** False if nothing happened because the storage is full: the scan can go on. */
+  private boolean save()
   {
     //save GPS coordinate
     if (mGPS != null) {
@@ -896,49 +902,41 @@ public class Main extends AbstractActivity implements View.OnClickListener,
     }
     mViewCamera = -1;
 
+    ScanStore store = getStore();
+    File scan = getTempPath();
+
     //save face scan
     if (isFaceModeOn(this)) {
       JNI.onToggleButtonClicked(false);
-      File input = new File(getTempPath(), "model" + Exporter.EXT_OBJ);
-      if (JNI.save(input.getAbsolutePath().getBytes()))
-        Service.forceState(this,getTempPath().getAbsolutePath() + "/" + input.getName(), Service.SERVICE_POSTPROCESS);
-      System.exit(0);
+      File model = new File(store.prepareResult(scan), "model" + Exporter.EXT_OBJ);
+      if (JNI.save(model.getAbsolutePath().getBytes()))
+        store.setModel(scan, model, false);
+      Service.restart();
     }
-    //save dataset
-    else if (isPostProcessLaterOn(this)) {
-      Service.process(getString(R.string.saving), Service.SERVICE_SAVE, this, () -> {
-        JNI.onToggleButtonClicked(false);
-        mGLView.stop();
-        finish();
-        Date date = new Date() ;
-        SimpleDateFormat dateFormat = new SimpleDateFormat("yyyyMMdd_HHmmss");
-        final String filename = dateFormat.format(date);
-        File input = new File(getTempPath(), "model" + Exporter.EXT_OBJ);
-        if (JNI.save(input.getAbsolutePath().getBytes())) {
-          // moved from app-specific storage to Documents, without the mesh previews;
-          // if that fails the scan is kept and FileManager saves it again
-          if (saveDataset(getTempPath(), filename) == null)
-            keepUnsavedScan(getTempPath(), "dataset:" + filename);
+
+    //from here on the scan is not lost if the app is killed
+    boolean later = isPostProcessLaterOn(this);
+    if (!store.mark(scan, later ? ScanStore.DATASET : ScanStore.PROCESS, "0")) {
+      Toast.makeText(this, R.string.scan_not_saved, Toast.LENGTH_LONG).show();
+      return false;
+    }
+    Service.process(getString(R.string.saving), this, null, () -> {
+      JNI.onToggleButtonClicked(false);
+      mGLView.stop();
+      finish();
+      File live = new File(scan, "live" + Exporter.EXT_OBJ);
+      if (JNI.save(live.getAbsolutePath().getBytes())) {
+        IO.rename(live, new File(scan, "model" + Exporter.EXT_OBJ)); //complete
+        if (later) {
+          File released = store.release();
+          if (released != null)
+            saveScan(this, released);
         }
-        Service.reset(Main.this);
-        System.exit(0);
-      });
-    }
-    //save obj
-    else {
-      Service.process(getString(R.string.saving), Service.SERVICE_SAVE, this, () -> {
-        JNI.onToggleButtonClicked(false);
-        mGLView.stop();
-        finish();
-        File input = new File(getTempPath(), "model" + Exporter.EXT_OBJ);
-        if (JNI.save(input.getAbsolutePath().getBytes())) {
-          Service.finish(input.getAbsolutePath());
-        } else {
-          Service.reset(Main.this);
-          System.exit(0);
-        }
-      });
-    }
+      } else
+        store.giveUp(scan); //no surface
+      Service.restart();
+    });
+    return true;
   }
 
   private void showAndroidBugDialog() {

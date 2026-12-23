@@ -136,12 +136,8 @@
     <!-- Service !-->
     <string name="action_cancel">Cancelar operación</string>
     <string name="enter_filename">Introduzca el nombre de fichero</string>
-    <string name="failed">El procesamiento falló, los datos escaneados se perdieron!</string>
-    <string name="finished">Operación finalizada</string>
-    <string name="paused">Escaneo pausado</string>
     <string name="postprocessing">Procesamiento posterior del modelo…</string>
     <string name="saving">Guardar el modelo…</string>
-    <string name="turn_off">Puedes salir de la aplicación sin perder datos.</string>
     <string name="warning">Advertencia</string>
     <string name="working">La aplicación está funcionando, por favor no apague el dispositivo y no inicie otra aplicación AR.</string>
 

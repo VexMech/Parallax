@@ -8,6 +8,8 @@ import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.InputStream;
+import java.nio.file.Files;
+import java.nio.file.StandardCopyOption;
 import java.util.List;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
@@ -23,6 +25,15 @@ public class IO {
             Log.e(TAG, "Copying " + src + " to " + dst + " failed");
     }
 
+    /** Tests only (null in the app): runs before every change to a file, to fail it or to kill the app there. */
+    public static volatile Runnable onStep = null;
+
+    public static void step() {
+        Runnable r = onStep;
+        if (r != null)
+            r.run();
+    }
+
     /** Copies one file; returns false (and removes a partial copy) on any error. */
     public static boolean copyFile(File src, File dst) {
         boolean ok = false;
@@ -31,10 +42,11 @@ public class IO {
             byte[] buf = new byte[BUFFER_SIZE];
             int len;
             while ((len = in.read(buf)) > 0) {
+                step();
                 out.write(buf, 0, len);
             }
             out.getFD().sync();
-            ok = true;
+            ok = dst.length() == src.length();
         } catch (Exception e) {
             e.printStackTrace();
         }
@@ -43,71 +55,21 @@ public class IO {
         return ok;
     }
 
-    /** Set by the app in debug builds (debug.scanner.fail contains "move"): every move
-     *  that has to copy fails after copying half of its files, to test the recovery. */
-    public static volatile boolean failMovesForTest = false;
-
-    /**
-     * Moves a file or a directory tree. File.renameTo cannot move between the app-specific
-     * storage (where the live dataset is) and Documents (a different mount on Android 11+),
-     * so then everything is copied first and each copy checked (same length); the sources
-     * are deleted only after every copy succeeded. On failure the copies made so far are
-     * removed and the source is left complete. Returns false on failure.
-     */
-    public static boolean move(File src, File dst) {
-        if (!src.exists())
-            return false;
-        if (!failMovesForTest && src.renameTo(dst))
+    /** Renames a file or folder within one storage in one step, replacing a file of that name. */
+    public static boolean rename(File src, File dst) {
+        try {
+            step();
+            Files.move(src.toPath(), dst.toPath(), StandardCopyOption.ATOMIC_MOVE);
             return true;
-        boolean existed = dst.exists();
-        java.util.ArrayList<File> copies = new java.util.ArrayList<>();
-        if (!copyTree(src, dst, copies)) {
-            Log.e(TAG, "Moving " + src + " to " + dst + " failed; the source is kept");
-            for (int i = copies.size() - 1; i >= 0; i--)
-                if (!copies.get(i).delete())
-                    Log.w(TAG, "Unable to remove the partial copy " + copies.get(i));
-            if (!existed && dst.isDirectory())
-                deleteRecursive(dst);
+        } catch (Exception e) {
+            Log.w(TAG, src + " not renamed to " + dst + ": " + e);
             return false;
         }
-        deleteRecursive(src);
-        return true;
     }
 
-    /** Copies src to dst (recursively), records every file or directory it creates. */
-    private static boolean copyTree(File src, File dst, java.util.List<File> copies) {
-        if (src.isDirectory()) {
-            if (!dst.isDirectory()) {
-                if (!dst.mkdirs())
-                    return false;
-                copies.add(dst);
-            }
-            File[] children = src.listFiles();
-            if (children == null)
-                return false;
-            java.util.Arrays.sort(children);
-            for (int i = 0; i < children.length; i++) {
-                if (failMovesForTest && (i >= children.length / 2)) {
-                    Log.e(TAG, "debug.scanner.fail move: failing at " + children[i]);
-                    return false;
-                }
-                if (!copyTree(children[i], new File(dst, children[i].getName()), copies))
-                    return false;
-            }
-            return true;
-        }
-        if (failMovesForTest) {
-            Log.e(TAG, "debug.scanner.fail move: failing at " + src);
-            return false;
-        }
-        if (!copyFile(src, dst))
-            return false;
-        copies.add(dst);
-        if (dst.length() != src.length()) {
-            Log.e(TAG, "Copy of " + src + " has " + dst.length() + " of " + src.length() + " bytes");
-            return false;
-        }
-        return true;
+    /** Moves a file, also to another storage. */
+    public static boolean move(File src, File dst) {
+        return src.renameTo(dst) || (copyFile(src, dst) && src.delete());
     }
 
     public static void deleteRecursive(File fileOrDirectory) {
@@ -116,6 +78,7 @@ public class IO {
                 for (File child : fileOrDirectory.listFiles())
                     deleteRecursive(child);
 
+            step();
             if (fileOrDirectory.delete())
                 Log.d(TAG, fileOrDirectory + " deleted");
         } catch (Exception e) {

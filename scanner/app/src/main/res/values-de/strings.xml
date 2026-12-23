@@ -136,12 +136,8 @@
     <!-- Service !-->
     <string name="action_cancel">Vorgang abbrechen</string>
     <string name="enter_filename">Geben Sie den Dateinamen ein</string>
-    <string name="failed">Verarbeitung fehlgeschlagen, gescannte Daten wurden gelöscht!</string>
-    <string name="finished">Vorgang beendet</string>
-    <string name="paused">Scannen pausiert</string>
     <string name="postprocessing">Nachbearbeitung des Modells …</string>
     <string name="saving">Speichern des Modells …</string>
-    <string name="turn_off">Sie können die Anwendung beenden, ohne Daten zu verlieren.</string>
     <string name="warning">Warnung</string>
     <string name="working">Die App arbeitet. Bitte schalten Sie das Gerät nicht aus und starten Sie keine andere AR-Applikation.</string>
 

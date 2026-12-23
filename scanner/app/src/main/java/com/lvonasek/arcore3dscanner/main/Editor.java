@@ -17,6 +17,7 @@ import android.widget.EditText;
 import android.widget.ProgressBar;
 import android.widget.SeekBar;
 import android.widget.TextView;
+import android.widget.Toast;
 
 import com.lvonasek.arcore3dscanner.ui.AbstractActivity;
 import com.lvonasek.arcore3dscanner.R;
@@ -415,28 +416,25 @@ public class Editor extends View implements Button.OnClickListener, View.OnTouch
     final EditText input = new EditText(mContext);
     builder.setView(input);
     builder.setPositiveButton(mContext.getString(android.R.string.ok), (dialog, which) -> {
-      //delete old during overwrite
-      File file = new File(AbstractActivity.getScansPath(), input.getText().toString() + Exporter.EXT_OBJ);
-      try {
-        if (file.exists())
-          for(String s : Exporter.getObjResources(file))
-            if (new File(AbstractActivity.getScansPath(), s).delete())
-              Log.d(AbstractActivity.TAG, "File " + s + " deleted");
-      } catch(Exception e) {
-        e.printStackTrace();
+      String name = input.getText().toString();
+      if (new File(AbstractActivity.getScansPath(), name + Exporter.EXT_OBJ).exists()) {
+        Toast.makeText(mContext, R.string.name_exists, Toast.LENGTH_LONG).show();
+        return;
       }
       mProgress.setVisibility(View.VISIBLE);
       new Thread(() -> {
-        long timestamp = System.currentTimeMillis();
-        final File obj = new File(AbstractActivity.getTempPath(), timestamp + Exporter.EXT_OBJ);
+        File folder = new File(AbstractActivity.getTempPath(), "edited");
+        IO.deleteRecursive(folder);
+        folder.mkdirs();
+        File obj = new File(folder, System.currentTimeMillis() + Exporter.EXT_OBJ);
         JNI.saveWithTextures(obj.getAbsolutePath().getBytes());
-        for(String s : Exporter.getObjResources(obj.getAbsoluteFile()))
-          if (IO.move(new File(AbstractActivity.getTempPath(), s), new File(AbstractActivity.getScansPath(), s)))
-            Log.d(AbstractActivity.TAG, "File " + s + " saved");
-        final File file2save = new File(AbstractActivity.getScansPath(), input.getText().toString() + Exporter.EXT_OBJ);
-        if (IO.move(obj, file2save))
-          Log.d(AbstractActivity.TAG, "Obj file " + file2save.toString() + " saved.");
-        mContext.runOnUiThread(() -> mProgress.setVisibility(View.GONE));
+        File saved = AbstractActivity.getStore().saveModel(obj, new File(folder, "position.txt"), name);
+        IO.deleteRecursive(folder);
+        mContext.runOnUiThread(() -> {
+          mProgress.setVisibility(View.GONE);
+          Toast.makeText(mContext, saved == null ? mContext.getString(R.string.model_not_saved) :
+                  mContext.getString(R.string.data_saved) + " " + name, Toast.LENGTH_LONG).show();
+        });
       }).start();
       dialog.cancel();
     });

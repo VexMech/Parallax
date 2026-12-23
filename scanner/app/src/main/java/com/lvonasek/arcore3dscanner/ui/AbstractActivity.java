@@ -20,7 +20,10 @@ import android.view.View;
 import android.view.WindowManager;
 
 import com.lvonasek.arcore3dscanner.BuildConfig;
+import com.lvonasek.arcore3dscanner.R;
 import com.lvonasek.arcore3dscanner.main.Exporter;
+import com.lvonasek.arcore3dscanner.main.JNI;
+import com.lvonasek.arcore3dscanner.main.ScanStore;
 import com.lvonasek.utils.Compass;
 import com.lvonasek.utils.Compatibility;
 import com.lvonasek.utils.IO;
@@ -30,6 +33,9 @@ import java.io.File;
 import java.io.InputStreamReader;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 public abstract class AbstractActivity extends Activity {
   protected static final String DELETE_POSTFIX = ".#$%";
@@ -38,6 +44,7 @@ public abstract class AbstractActivity extends Activity {
   protected static final String URL_KEY = "URL2OPEN";
 
   static final String NEW_MODEL_DIRECTORY = "/Parallax/";
+  protected static final String RESULT_KEY = "result", RESULT_TEXT_KEY = "result_text";
   private static final int PERMISSIONS_CODE = 1987;
   public static final String TAG = "arcore_app";
 
@@ -47,6 +54,7 @@ public abstract class AbstractActivity extends Activity {
   private static final ArrayList<File> toDelete = new ArrayList<>();
   /** Application context, for the app-specific dataset directory (see getTempPath). */
   private static Context sAppContext;
+  private static ScanStore sStore;
   private static String sDatasetMode;
   private static String sDebugFailures;
 
@@ -345,8 +353,8 @@ public abstract class AbstractActivity extends Activity {
    * It lives in app-specific storage, not in Documents/Parallax: on Android 11+
    * every file created in shared storage goes through the FUSE daemon and cost about
    * 25 ms on the S20 FE, which limited the live fusion rate (docs/TESTING.md, step 4).
-   * Finished models are still moved to Documents/Parallax (Exporter.export,
-   * IO.move), so users find them where they always were.
+   * Finished models are copied to Documents/Parallax (ScanStore), so users find them where they
+   * always were.
    *
    * debug.scanner.dataset (read once per process) picks the location for measurements:
    * "external" (default, getExternalFilesDir: readable over USB with adb pull),
@@ -357,6 +365,43 @@ public abstract class AbstractActivity extends Activity {
     if (dir.mkdirs())
       Log.d(TAG, "Directory " + dir + " created");
     return dir;
+  }
+
+  /** The scans that are not completely in Documents yet. */
+  public static synchronized ScanStore getStore() {
+    if (sStore == null)
+      sStore = new ScanStore(getDatasetRoot(), getTempPath(), new File(getScansPath()));
+    return sStore;
+  }
+
+  /**
+   * The last step of a job: saves a scan as its marker says. FileManager then opens the model and
+   * shows the text (takeResult). False if it could not be saved: it stays in the store.
+   */
+  protected static boolean saveScan(Context context, File scan) {
+    boolean simpler = getStore().getTodo(scan).equals(ScanStore.SIMPLER_MODEL);
+    File saved = getStore().save(scan);
+    if (saved == null)
+      return false;
+    setResult(context, saved, simpler ? context.getString(R.string.simpler_model) :
+            context.getString(R.string.data_saved) + " " + saved.getName());
+    return true;
+  }
+
+  /** What FileManager shows after a job: a model to open (or null) and a text. */
+  protected static void setResult(Context context, File saved, String text) {
+    String error = JNI.takeError();
+    PreferenceManager.getDefaultSharedPreferences(context).edit().putString(RESULT_KEY, saved == null ? "" : saved.getPath())
+            .putString(RESULT_TEXT_KEY, error.isEmpty() ? text : text + "\n" + error).commit();
+  }
+
+  /** RESULT_KEY (path) or RESULT_TEXT_KEY of the job that has just ended, or "". */
+  protected String takeResult(String key) {
+    SharedPreferences pref = PreferenceManager.getDefaultSharedPreferences(this);
+    String value = pref.getString(key, "");
+    if (!value.isEmpty())
+      pref.edit().remove(key).commit();
+    return value;
   }
 
   /** The dataset directory of app versions before step 4 (in Documents). */
@@ -409,15 +454,25 @@ public abstract class AbstractActivity extends Activity {
 
   /**
    * Debug builds only: failures to force for recovery tests, from
-   * setprop debug.scanner.fail rebuild,texturize,move,documents (read once per process).
-   * "rebuild": our engine fails; "texturize": native texturing fails; "move": IO.move fails after half of a copy;
+   * setprop debug.scanner.fail rebuild,texturize,documents,kill12,full12 (read once per process).
+   * "rebuild": our engine fails; "texturize": native texturing fails; "kill12": the app is killed before the
+   * 12th change to a file while saving (IO.step); "full12": from there on every change fails;
    * "documents": the write check of Documents/Parallax fails.
    */
   public static synchronized String getDebugFailures() {
     if (sDebugFailures == null) {
       sDebugFailures = BuildConfig.DEBUG ? getSystemProperty("debug.scanner.fail") : "";
-      IO.failMovesForTest = sDebugFailures.contains("move");
-      Exporter.killDuringExportForTest = sDebugFailures.contains("killexport");
+      Matcher at = Pattern.compile("(kill|full)(\\d+)").matcher(sDebugFailures);
+      if (at.find()) {
+        AtomicInteger steps = new AtomicInteger();
+        IO.onStep = () -> {
+          if (steps.incrementAndGet() < Integer.parseInt(at.group(2)))
+            return;
+          if (at.group(1).equals("kill"))
+            android.os.Process.killProcess(android.os.Process.myPid());
+          throw new IllegalStateException("debug.scanner.fail " + at.group());
+        };
+      }
       if (!sDebugFailures.isEmpty())
         Log.w(TAG, "debug.scanner.fail: " + sDebugFailures);
     }
@@ -447,111 +502,6 @@ public abstract class AbstractActivity extends Activity {
       return false;
     }
     return probe.delete() || true;
-  }
-
-  private static final String UNSAVED_PREFIX = "unsaved_";
-  private static final String UNSAVED_MARKER = ".unsaved";
-
-  /**
-   * Keeps a live dataset whose model (or the dataset itself) could not be saved to
-   * Documents: it gets a marker and is renamed to unsaved_<time> next to the live dataset
-   * (same mount, so the rename cannot half-fail), where the next scan does not delete it.
-   * FileManager saves it again (saveUnsavedScan). `what` is "model:<file name>" (the model
-   * in that directory), "modeldataset:<file name>" (the model, then the rest as a dataset:
-   * texturing failed) or "dataset:<name>". Returns false if the marker could not be written.
-   */
-  public static boolean keepUnsavedScan(File datasetDir, String what) {
-    if (what.isEmpty() && isUnsavedScan(datasetDir)) {
-      //already marked (a rename that failed before): only move it out of the way
-      String time = new java.text.SimpleDateFormat("yyyyMMdd_HHmmss", java.util.Locale.US).format(new java.util.Date());
-      return datasetDir.renameTo(new File(getDatasetRoot(), UNSAVED_PREFIX + time));
-    }
-    try (java.io.FileOutputStream out = new java.io.FileOutputStream(new File(datasetDir, UNSAVED_MARKER))) {
-      out.write(what.getBytes());
-    } catch (Exception e) {
-      Log.e(TAG, "Unable to mark " + datasetDir + " as unsaved", e);
-      return false;
-    }
-    String time = new java.text.SimpleDateFormat("yyyyMMdd_HHmmss", java.util.Locale.US).format(new java.util.Date());
-    File kept = new File(getDatasetRoot(), UNSAVED_PREFIX + time);
-    if (datasetDir.renameTo(kept))
-      Log.w(TAG, "Unsaved scan kept as " + kept);
-    else
-      Log.w(TAG, "Unsaved scan kept in " + datasetDir + " (marked)");
-    return true;
-  }
-
-  /** True if this dataset directory holds a scan that is still waiting to be saved. */
-  public static boolean isUnsavedScan(File datasetDir) {
-    return new File(datasetDir, UNSAVED_MARKER).exists();
-  }
-
-  /** Scans kept by keepUnsavedScan (including a marked live dataset). */
-  public static List<File> listUnsavedScans() {
-    List<File> output = new ArrayList<>();
-    File[] files = getDatasetRoot().listFiles();
-    if (files != null)
-      for (File f : files)
-        if (f.isDirectory() && isUnsavedScan(f) && (f.getName().startsWith(UNSAVED_PREFIX) || f.equals(getTempPath())))
-          output.add(f);
-    return output;
-  }
-
-  /**
-   * Tries again to save a kept scan into Documents. Returns the saved model or dataset
-   * folder, or null if it still fails (the scan stays kept).
-   */
-  public static File saveUnsavedScan(File dir) {
-    String what;
-    try {
-      what = new String(java.nio.file.Files.readAllBytes(new File(dir, UNSAVED_MARKER).toPath())).trim();
-    } catch (Exception e) {
-      Log.e(TAG, "Unreadable marker in " + dir, e);
-      return null;
-    }
-    String name = dir.getName().startsWith(UNSAVED_PREFIX) ? dir.getName().substring(UNSAVED_PREFIX.length()) :
-            new java.text.SimpleDateFormat("yyyyMMdd_HHmmss", java.util.Locale.US).format(new java.util.Date());
-    File marker = new File(dir, UNSAVED_MARKER);
-    if (what.startsWith("model:") || what.startsWith("modeldataset:")) {
-      boolean keepDataset = what.startsWith("modeldataset:");
-      File saved = Exporter.export(new File(dir, what.substring(what.indexOf(':') + 1)), name);
-      if (saved == null)
-        return null;
-      marker.delete();
-      if (!keepDataset)
-        deleteRecursive(dir);
-      else if (saveDataset(dir, name) == null)
-        keepUnsavedScan(dir, "dataset:" + name);
-      return saved;
-    }
-    if (what.startsWith("dataset:")) {
-      marker.delete();
-      File saved = saveDataset(dir, what.substring(8));
-      if (saved == null)
-        keepUnsavedScan(dir, what);
-      return saved;
-    }
-    return null;
-  }
-
-  /**
-   * Moves a scan dataset (directory) to Documents/Parallax/<name>.dataset, without
-   * the mesh previews (.bin, only needed while scanning). Null if the move failed (the
-   * directory is then left complete).
-   */
-  public static File saveDataset(File dir, String name) {
-    File[] files = dir.listFiles();
-    if (files != null)
-      for (File file : files)
-        if (file.getName().endsWith(".bin") && file.delete())
-          Log.d(TAG, file + " deleted");
-    File dataset = new File(getScansPath(), name + Exporter.EXT_DATASET);
-    if (IO.move(dir, dataset)) {
-      Log.d(TAG, "Dataset saved as " + dataset);
-      return dataset;
-    }
-    Log.e(TAG, "Saving the dataset to " + dataset + " failed");
-    return null;
   }
 
 }

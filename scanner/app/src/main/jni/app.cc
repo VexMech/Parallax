@@ -44,9 +44,12 @@ namespace oc {
                                    bool distortion, bool offset, bool flashlight, int mode,
                                    bool clearing, std::string dataset_path) {
 
-        ar = new ARCoreService(env, context, (ARCoreService::Mode)mode, flashlight);
-        ar->SetOffset(offset ? (float) fabs(res) : 0);
-        ar->SetResolution((float)fabs(res));
+        //mode -1: a finished scan is processed, which needs no camera
+        if (mode >= 0) {
+            ar = new ARCoreService(env, context, (ARCoreService::Mode)mode, flashlight);
+            ar->SetOffset(offset ? (float) fabs(res) : 0);
+            ar->SetResolution((float)fabs(res));
+        }
         reconstruction.Setup(res, dmin, dmax, noise, holesFilling, poseCorrection, distortion, clearing, dataset_path);
 
         std::string access = reconstruction.dataset->GetPath() + "/test.txt";

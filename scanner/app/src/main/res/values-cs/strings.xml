@@ -136,12 +136,8 @@
     <!-- Service !-->
     <string name="action_cancel">Zrušit operaci</string>
     <string name="enter_filename">Zadejte název souboru</string>
-    <string name="failed">Proces selhal, naskenovaná data jsou ztraceny!</string>
-    <string name="finished">Operace dokončena</string>
-    <string name="paused">Skenování pozastaveno</string>
     <string name="postprocessing">Zpracovávám model…</string>
     <string name="saving">Ukládám model…</string>
-    <string name="turn_off">Nyní můžete ukončit aplikaci bez ztráty dat.</string>
     <string name="warning">Varování</string>
     <string name="working">Aplikace pracuje, prosím nevypínejte zařízení a nespouštějte jinou AR aplikaci.</string>
 

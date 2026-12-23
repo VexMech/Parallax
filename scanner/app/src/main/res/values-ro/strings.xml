@@ -136,12 +136,8 @@
     <!-- Service !-->
     <string name="action_cancel">Anulați operațiunea</string>
     <string name="enter_filename">Introduceți un nume de fișier</string>
-    <string name="failed">Procesarea a eșuat, iar datele scanate au fost pierdute!</string>
-    <string name="finished">Operațiune finalizată</string>
-    <string name="paused">Scanare pusă pe pauză</string>
     <string name="postprocessing">Postprocesare model…</string>
     <string name="saving">Salvare model…</string>
-    <string name="turn_off">Poți ieși din aplicație fără să pierzi datele.</string>
     <string name="warning">Atenție</string>
     <string name="working">Aplicația funcționează. Te rugăm nu stinge dispozitivul și nu inția altă aplicație de tip AR.</string>
 

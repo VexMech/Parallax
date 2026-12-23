@@ -115,18 +115,6 @@ public final class AiDepth {
     return ok;
   }
 
-  /** Poisson reconstruction (postproc/poisson.cc) leaves <model>-before_poisson.ply and
-   *  <model>-after_poisson.ply next to the model it rebuilt: deletes them. */
-  public static void removePoissonIntermediate(File model) {
-    if (model == null)
-      return;
-    for (String suffix : new String[] {"-before_poisson.ply", "-after_poisson.ply"}) {
-      File f = new File(model.getPath() + suffix);
-      if (f.exists() && !f.delete())
-        Log.w(TAG, "could not delete " + f);
-    }
-  }
-
   /**
    * Back or Cancel pressed while the post-processing runs (FileManager): the rebuild goes on without
    * the AI depth. Returns true if there was AI depth to skip (the caller then does nothing else).

@@ -51,7 +51,7 @@ public class Initializator extends AbstractActivity
     lastIntent = getIntent();
     if (closeOnResume && !hasFileIntent()) {
       closeOnResume = false;
-      if (Service.getRunning(this) > Service.SERVICE_NOT_RUNNING) {
+      if (Service.isRunning()) {
         moveTaskToBack(true);
       } else {
         finish();

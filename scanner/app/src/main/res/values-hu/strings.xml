@@ -136,12 +136,8 @@
     <!-- Service !-->
     <string name="action_cancel">Vissza operation</string>
     <string name="enter_filename">Írd be a fájl nevét</string>
-    <string name="failed">Kiszámítása vége, a szkennellt adat elveszett!</string>
-    <string name="finished">A kiszámítása vége</string>
-    <string name="paused">Szkennelés megállítva</string>
     <string name="postprocessing">A modell számítása…</string>
     <string name="saving">Mentés…</string>
-    <string name="turn_off">Ki tudsz lépni az appból adatvesztés nélkül.</string>
     <string name="warning">Vigyázat</string>
     <string name="working">Az app dolgozik ne kapcsold ki a telefont és ne indíts el új AR appot.</string>
 

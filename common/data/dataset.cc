@@ -239,7 +239,10 @@ namespace oc {
     void Dataset::WriteState(int count, int width, int height, double cx, double cy, double fx, double fy) {
         char buffer[256];
         int size = snprintf(buffer, sizeof(buffer), "%d %d %d %lf %lf %lf %lf\n", count, width, height, cx, cy, fx, fy);
-        WriteAsync(dataset + "/state.txt", std::string(buffer, (size_t)std::max(0, size)));
+        //renamed when complete: without it all frames would be lost if the app is killed here
+        const std::string path = dataset + "/state.txt", temp = path + ".tmp";
+        WriteAsync(temp, std::string(buffer, (size_t)std::max(0, size)),
+                   [path, temp](bool ok) { if (ok) rename(temp.c_str(), path.c_str()); });
     }
 
     void Dataset::WriteYaw(float yaw) {

@@ -308,7 +308,6 @@ class FileAdapter extends BaseAdapter
     list.setOnItemClickListener((adapterView, view, index, l) -> {
       String mode = values.get(index);
       SharedPreferences.Editor e = pref.edit();
-      e.putBoolean(mContext.getString(R.string.pref_later), true);
       if (mode.compareTo(mContext.getString(R.string.export_floorplan)) == 0) {
         e.putString(mContext.getString(R.string.pref_mode), "exp_floorplan");
       } else if (mode.compareTo(mContext.getString(R.string.export_pointcloud)) == 0) {
@@ -318,11 +317,11 @@ class FileAdapter extends BaseAdapter
       }
       e.commit();
 
-      File file = new File(getPath(), key);
-      Intent intent = new Intent(mContext, Main.class);
-      intent.putExtra(AbstractActivity.FILE_KEY, file.getAbsolutePath());
       dialog.dismiss();
-      mContext.startActivity(intent);
+      if (AbstractActivity.getStore().export(new File(getPath(), key)))
+        mContext.proceed();
+      else
+        Toast.makeText(mContext, R.string.processing_failed, Toast.LENGTH_LONG).show();
     });
   }
 
