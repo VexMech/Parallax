@@ -126,8 +126,9 @@ void Engine::Update(Block& block, const DepthMap& depth, const ColourImage& colo
                 if (!(du >= 0 && dv >= 0 && du < depth.width && dv < depth.height)) continue;
                 const int pixel = (int)dv * depth.width + (int)du;
                 const float d = depth.depth[pixel];
-                const float w = depth.weight[pixel];
+                float w = depth.weight[pixel];
                 if (!Usable(d, w)) continue;
+                if (d > settings_.sure_depth && settings_.sure_depth > 0) w *= settings_.sure_depth * settings_.sure_depth / (d * d);
 
                 // distance to the measured point along the viewing ray
                 const float distance = (d - p.z) * std::sqrt(px * px + py * py + 1.0f);

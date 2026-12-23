@@ -2,8 +2,10 @@
 // Same frames, poses, points and outputs as eval_se2.cc and eval_fork.cc.
 //
 // eval_parallax --dataset DIR --out PREFIX [--res 0.015] [--trunc-m 0 (automatic)] [--max-weight 20]
-//               [--min-piece-area 0.005] [--live 1] [--threaded 1] [--colour-scale 1] [--repeat 1]
+//               [--sure-depth 0] [--align 1] [--min-piece-area 0.005] [--live 1] [--threaded 1] [--colour-scale 1] [--repeat 1]
 //               [--hold-out 0 --hold-gap 1] [--load 0] [--no-mesh-files 1]
+// --align 1: fuse all frames twice, the second time with their depth aligned to the first model. The app's
+// rebuild after a scan is: --res 0.02 --sure-depth 1 --align 1 --min-piece-area 0.02
 // --live 1: after every frame, re-mesh the changed blocks (timed), as the preview will.
 // --threaded 1: re-mesh on a second thread while the next frames are fused.
 // --load N: N more threads keep the processor busy meanwhile.
@@ -92,10 +94,11 @@ int main(int argc, char** argv) {
     settings.truncation = (float)num("trunc-m", 0);
     settings.max_weight = (float)num("max-weight", settings.max_weight);
     settings.max_depth = (float)num("far", 7);
+    settings.sure_depth = (float)num("sure-depth", 0);
     parallax::Engine engine(settings);
 
     const bool live = num("live", 0) != 0, threaded = num("threaded", 0) != 0;
-    const int colourScale = (int)num("colour-scale", 1), repeat = (int)num("repeat", 1), holdOut = (int)num("hold-out", 0);
+    const int colourScale = (int)num("colour-scale", 1), repeat = (int)num("align", 0) ? 2 : (int)num("repeat", 1), holdOut = (int)num("hold-out", 0);
     const int holdGap = (int)num("hold-gap", 1);
     FILE* csv = live ? fopen((out + ".csv").c_str(), "w") : nullptr;
     if (csv) fprintf(csv, "pass,frame,points_ms,integrate_ms,mesh_ms,changed_blocks,map_blocks,triangles\n");
@@ -119,9 +122,11 @@ int main(int argc, char** argv) {
 
     std::vector<double> points_ms, integrate_ms, mesh_ms, live_ms, mesh_late, integrate_late;
     int fused = 0, skipped = 0;
+    parallax::Mesh model;
     double points = 0, pixels = 0, ms_fuse = 0;
     size_t max_changed = 0;
     for (int pass = 0; pass < repeat; ++pass) for (int i = 0; i < count; ++i) {
+        if (pass && !i && num("align", 0)) { model = engine.FullMesh(); engine.Clear(); }
         if (holdOut) {
             const int phase = i % holdOut;
             if (phase <= holdGap || phase >= holdOut - holdGap) continue;
@@ -133,7 +138,7 @@ int main(int argc, char** argv) {
         parallax::Camera camera{(float)fx0, (float)fy0, (float)cx0, (float)cy0};
         if (info.count == 6) camera = {(float)info.v[4], (float)info.v[5], (float)info.v[2], (float)info.v[3]};
         Rgb image;
-        const bool have = readJpeg(ds.FileName(i, ".jpg"), image) && image.width == width && image.height == height;
+        const bool have = num("colour", 1) != 0 && readJpeg(ds.FileName(i, ".jpg"), image) && image.width == width && image.height == height;
         if (have) image = reduce(image, colourScale);
         glm::mat4 cameraToWorld;
         for (int c = 0; c < 4; ++c) for (int r = 0; r < 4; ++r) cameraToWorld[c][r] = pose.m[c][r];
@@ -148,7 +153,8 @@ int main(int argc, char** argv) {
             colour.stride = image.width * 3;
         }
         Clock t0;
-        const parallax::DepthMap depth = parallax::DepthFromPoints((const glm::vec4*)pts.data(), pts.size(), camera);
+        parallax::DepthMap depth = parallax::DepthFromPoints((const glm::vec4*)pts.data(), pts.size(), camera);
+        if (pass && num("align", 0)) parallax::AlignToModel(depth, model, cameraToWorld);
         const double p = t0.ms();
         Clock t1;
         engine.Integrate(depth, colour, cameraToWorld);

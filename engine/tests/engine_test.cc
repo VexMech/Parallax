@@ -172,6 +172,41 @@ static void TestThinBoard() {
     }
 }
 
+// Every frame is a few percent off as a whole, and more on one side. Aligned to the model of all frames they must
+// agree with each other, while something that is not in the model stays where it was measured.
+static void TestAlign() {
+    std::vector<DepthMap> frames;
+    std::vector<glm::mat4> poses;
+    for (int i = 0; i < 20; ++i) {
+        const float whole = 0.03f * std::sin(i * 2.4f), side = 0.03f * std::cos(i * 1.7f);
+        const float dx = 0.03f * i;
+        frames.push_back(Render([=](glm::vec2 r) { return (1.5f + 0.2f * dx) / (1 - 0.2f * r.x) * (1 + whole + side * r.x); }));
+        poses.push_back(glm::translate(kIdentity, glm::vec3(dx, 0, 0)));
+    }
+    auto spread = [&] {  // of the measured points about the plane z = 1.5 + 0.2 x
+        double sum = 0, square = 0, n = 0;
+        for (size_t i = 0; i < frames.size(); ++i) for (int u = 0; u < 90; ++u) {
+            const float d = frames[i].depth[80 * 90 + u], x = (u - kCamera.cx) / kCamera.fx * d + poses[i][3].x;
+            const double e = d - (1.5 + 0.2 * x);
+            sum += e; square += e * e; n++;
+        }
+        return std::sqrt(square / n - sum / n * sum / n);
+    };
+    Engine engine(Voxel(0.02f));
+    for (size_t i = 0; i < frames.size(); ++i) engine.Integrate(frames[i], kNoColour, poses[i]);
+    const Mesh model = engine.FullMesh();
+    const double before = spread();
+    for (int k = 0; k < 90 * 20; ++k) frames[0].depth[k] = 1.0f;  // a thing the model does not have
+    for (size_t i = 0; i < frames.size(); ++i) AlignToModel(frames[i], model, poses[i]);
+    const double after = spread();
+    printf("  frames that differ by %.0f mm differ by %.0f mm once aligned\n", 1000 * before, 1000 * after);
+    CHECK(before > 0.025 && after < 0.35 * before);
+    CHECK(std::fabs(frames[0].depth[90 * 5 + 45] - 1) < 0.04f);
+    DepthMap nothing;
+    AlignToModel(nothing, model, kIdentity);
+    AlignToModel(frames[0], Mesh(), kIdentity);
+}
+
 // Updating a preview with only the changed blocks must give the same surface as meshing everything.
 static void TestChangedBlocks() {
     Engine engine(Voxel(0.03f));
@@ -218,6 +253,17 @@ static void TestWeights() {
     for (const glm::vec3& v : mesh.vertices) mean += v.z;
     mean /= (double)mesh.vertices.size();
     CHECK(std::fabs(mean - 1.01) < 0.001);
+    // the same wall at twice the sure depth counts a quarter
+    Settings far = Voxel(0.02f);
+    far.sure_depth = 1;
+    Engine fading(far);
+    fading.Integrate(Wall(1.00f), kNoColour, kIdentity);
+    fading.Integrate(Wall(2.00f), kNoColour, glm::translate(kIdentity, glm::vec3(0, 0, -0.95f)));  // says 1.05 m
+    mean = 0;
+    const Mesh faded = fading.FullMesh();
+    size_t middle = 0;
+    for (const glm::vec3& v : faded.vertices) if (std::fabs(v.x) < 0.3f && std::fabs(v.y) < 0.3f) { mean += v.z; middle++; }
+    CHECK(middle && std::fabs(mean / middle - 1.01) < 0.001);
     // weight 0 does nothing
     engine.Clear();
     engine.Integrate(Wall(1.0f, 0.0f), kNoColour, kIdentity);
@@ -443,7 +489,7 @@ int main() {
     const std::pair<const char*, void (*)()> tests[] = {
         {"plane", TestPlane}, {"sphere is closed", TestSphereIsClosed}, {"noise", TestNoise},
         {"thin board", TestThinBoard}, {"changed blocks", TestChangedBlocks},
-        {"weights", TestWeights}, {"growth", TestGrowth}, {"space clearing", TestSpaceClearing},
+        {"weights", TestWeights}, {"align", TestAlign}, {"growth", TestGrowth}, {"space clearing", TestSpaceClearing},
         {"small pieces", TestSmallPieces}, {"colour", TestColour}, {"depth from points", TestDepthFromPoints},
         {"ARCore and AI depth in turn", TestDepthPairs}, {"threads", TestThreads}};
     for (auto& test : tests) {

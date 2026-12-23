@@ -2,7 +2,7 @@
 //
 // The space is a hash map of 8x8x8 voxel blocks that grows wherever depth is seen. Every voxel holds
 // a truncated signed distance to the surface (TSDF), a weight and a colour. The same code runs the
-// live preview (about 4 cm voxels) and the finer rebuild after the scan (about 1.5 cm).
+// live preview (about 4 cm voxels) and the finer rebuild after the scan (2 cm).
 //
 // Threads: every public method may be called from any thread. Meshing holds the lock only while it
 // copies voxels, so a mesh thread hardly holds up Integrate().
@@ -34,6 +34,8 @@ struct Settings {
     float min_depth = 0.01f;    // nearer depth is ignored (m)
     float max_depth = 7.0f;     // farther depth makes no surface, it only clears the space before it (m)
     float max_weight = 20.0f;   // cap of a voxel's weight: lower forgets moved things sooner
+    float sure_depth = 0;       // farther depth counts less, by (sure_depth / depth)^2, as a phone measures it less
+                                // exactly (m); 0 = all depth counts the same
 };
 
 // Pinhole camera in pixels: u = fx * x / z + cx. Camera axes: x right, y down, z forward.
@@ -80,6 +82,14 @@ struct BlockHash {
 // integrate them as two frames, not mixed. `camera` is the camera the points were made with, at any
 // resolution. Points of no regular grid still work, but may lose points that share a pixel.
 DepthMap DepthFromPoints(const glm::vec4* points, size_t count, const Camera& camera);
+
+// The depth image of a mesh as `camera` sees it; 0 = nothing there.
+std::vector<float> DrawDepth(const Mesh& mesh, const glm::mat4& world_to_camera, const Camera& camera, int width, int height);
+
+// Removes the error that one frame's depth has as a whole (phone depth is often a few percent off, differently
+// in every frame), which otherwise leaves waves and double walls: moves the depth by a smooth factor towards
+// a model made of all frames. For a rebuild after the scan: fuse all, FullMesh(), Clear(), align and fuse again.
+void AlignToModel(DepthMap& depth, const Mesh& model, const glm::mat4& camera_to_world);
 
 class Engine {
 public:

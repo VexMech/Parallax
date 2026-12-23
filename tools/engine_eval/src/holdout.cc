@@ -19,10 +19,8 @@
 
 using namespace eval;
 
-struct Tri { std::vector<glm::vec3> v; std::vector<glm::uvec3> f; };
-
-static Tri load(const std::string& path, float yaw) {
-    Tri t;
+static parallax::Mesh load(const std::string& path, float yaw) {
+    parallax::Mesh t;
     FILE* in = fopen(path.c_str(), "r");
     if (!in) { fprintf(stderr, "cannot read %s\n", path.c_str()); exit(1); }
     const ExportFrame e(yaw);
@@ -31,42 +29,15 @@ static Tri load(const std::string& path, float yaw) {
         if (line[0] == 'v' && line[1] == ' ') {
             float x, y, z;
             if (sscanf(line + 2, "%f %f %f", &x, &y, &z) == 3)
-                t.v.emplace_back((float)(x * e.s + z * e.c), y, (float)(-x * e.c + z * e.s));  // back to the world
+                t.vertices.emplace_back((float)(x * e.s + z * e.c), y, (float)(-x * e.c + z * e.s));  // back to the world
         } else if (line[0] == 'f') {
             unsigned id[4]; int n = 0; char* p = line + 1;
             while (n < 4) { char* q; const long k = strtol(p, &q, 10); if (q == p) break; id[n++] = (unsigned)k - 1; p = q; while (*p && *p != ' ') p++; }
-            for (int k = 1; k + 1 < n; ++k) t.f.emplace_back(id[0], id[k], id[k + 1]);
+            for (int k = 1; k + 1 < n; ++k) t.triangles.emplace_back(id[0], id[k], id[k + 1]);
         }
     }
     fclose(in);
     return t;
-}
-
-// Depth image of the mesh, sampled at pixel centres; 0 = nothing there.
-static std::vector<float> draw(const Tri& t, const glm::mat4& toCamera, const parallax::Camera& c, int w, int h) {
-    std::vector<glm::vec3> p(t.v.size());  // u, v, 1/z
-    for (size_t i = 0; i < p.size(); ++i) {
-        const glm::vec3 q(toCamera * glm::vec4(t.v[i], 1.0f));
-        p[i] = q.z > 0.05f ? glm::vec3(c.fx * q.x / q.z + c.cx, c.fy * q.y / q.z + c.cy, 1 / q.z) : glm::vec3(0, 0, -1);
-    }
-    std::vector<float> inv((size_t)w * h, 0.f);
-    for (const glm::uvec3& f : t.f) {
-        const glm::vec3 a = p[f.x], b = p[f.y], d = p[f.z];
-        if (a.z <= 0 || b.z <= 0 || d.z <= 0) continue;
-        const float area = (b.x - a.x) * (d.y - a.y) - (b.y - a.y) * (d.x - a.x);
-        if (area == 0) continue;
-        const int u0 = std::max(0, (int)std::ceil(std::min({a.x, b.x, d.x}))), u1 = std::min(w - 1, (int)std::floor(std::max({a.x, b.x, d.x})));
-        const int v0 = std::max(0, (int)std::ceil(std::min({a.y, b.y, d.y}))), v1 = std::min(h - 1, (int)std::floor(std::max({a.y, b.y, d.y})));
-        for (int v = v0; v <= v1; ++v) for (int u = u0; u <= u1; ++u) {
-            const float wb = ((u - a.x) * (d.y - a.y) - (v - a.y) * (d.x - a.x)) / area;
-            const float wd = ((b.x - a.x) * (v - a.y) - (b.y - a.y) * (u - a.x)) / area;
-            if (wb < 0 || wd < 0 || wb + wd > 1) continue;
-            float& z = inv[(size_t)v * w + u];
-            z = std::max(z, a.z + wb * (b.z - a.z) + wd * (d.z - a.z));  // 1/z is linear on the screen
-        }
-    }
-    for (float& z : inv) z = z > 0 ? 1 / z : 0;
-    return inv;
 }
 
 int main(int argc, char** argv) {
@@ -80,7 +51,7 @@ int main(int argc, char** argv) {
     Dataset ds(dataset);
     int count, width, height; double cx, cy, fx, fy;
     if (!ds.ReadState(count, width, height, cx, cy, fx, fy)) return 1;
-    std::vector<Tri> meshes;
+    std::vector<parallax::Mesh> meshes;
     for (auto& p : paths) meshes.push_back(load(p, ds.ReadYaw()));
     const size_t M = meshes.size();
     struct Sums { double near1 = 0, near2 = 0, near5 = 0, mm = 0, cc = 0, mc = 0, rr = 0; std::vector<float> error; };
@@ -99,7 +70,7 @@ int main(int argc, char** argv) {
         for (int c = 0; c < 4; ++c) for (int r = 0; r < 4; ++r) toWorld[c][r] = pose.m[c][r];
         const int w = depth.width, h = depth.height;
         std::vector<std::vector<float>> z;
-        for (auto& m : meshes) z.push_back(draw(m, glm::inverse(toWorld), depth.camera, w, h));
+        for (auto& m : meshes) z.push_back(parallax::DrawDepth(m, glm::inverse(toWorld), depth.camera, w, h));
         frames++;
         auto measured = [&](int k) { return depth.weight[k] >= 0.498f && depth.depth[k] > 0.05f ? depth.depth[k] : 0.f; };
         for (int k = 0; k < w * h; ++k) {
