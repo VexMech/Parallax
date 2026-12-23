@@ -52,7 +52,7 @@ if (-not (Test-Path $jpegLib)) {
 $compiler = "$bin\aarch64-linux-android26-clang++.cmd"
 $flags = @('-O2', '-std=c++17', '-Wall', '-Wextra', '-fPIE', '-pie', '-static-libstdc++', '-Wl,-z,max-page-size=16384',
            "-I$root\engine", "-I$root\third_party\glm")
-$engine = 'engine.cc', 'mesh.cc', 'depth_points.cc' | ForEach-Object { "$root\engine\$_" }
+$engine = 'engine.cc', 'mesh.cc', 'align.cc', 'depth_points.cc', 'live.cc' | ForEach-Object { "$root\engine\$_" }
 Invoke-Tool $compiler ($flags + $engine + "$root\engine\tests\engine_test.cc" + @('-o', "$build\engine_test"))
 Invoke-Tool $compiler ($flags + @('-include', "$build\jpeg_flags.h", "-I$jpeg\include", "-I$jpeg\src") + $engine +
   "$root\tools\engine_eval\src\eval_parallax.cc" + $jpegLib + @('-o', "$build\eval_parallax"))

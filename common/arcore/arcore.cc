@@ -27,7 +27,7 @@ namespace oc {
         // Upper limit for the CPU camera image (long side) when choosing a camera config.
         const int kMaxCpuImageSide = 1920;
 
-        // Depth range for fused points (Tango3DR also clips with the app's min/max depth).
+        // Depth range for fused points (the fusion also stops at the range setting).
         const float kMinDepth = 0.05f;
         const float kMaxDepth = 100.0f;
 
@@ -538,7 +538,7 @@ namespace oc {
     //
     // The image is cut and rotated exactly like the display (the mapping comes from
     // ArFrame_transformCoordinates2d), so it shares the display projection matrix that
-    // reconstr.cc turns into Tango3DR intrinsics (Reconstruction::GetCalibration), and
+    // reconstr.cc turns into camera intrinsics (Reconstruction::GetCalibration), and
     // the display-oriented pose. Pixels are sampled from the full-resolution YUV image
     // of the camera config chosen in the constructor (the largest CPU image up to
     // kMaxCpuImageSide), not from
@@ -1115,7 +1115,7 @@ namespace oc {
     //   (arcore_c_api.h, ArFrame_acquireRawDepthImage16Bits). Frames without fresh depth
     //   return no points, so app.cc skips them.
     // - Raw depth (16-bit mm) with confidence >= threshold is fused; the confidence goes
-    //   into the point's 4th component (Tango3DR's XYZC confidence).
+    //   into the point's 4th component (its weight in the fusion).
     // - The smoothed AUTOMATIC depth (median-filtered, efea274) refines confident raw
     //   pixels and fills low-confidence pixels that lie between confident neighbours.
     // - Sparse feature points are used only when the Depth API is unavailable; they are

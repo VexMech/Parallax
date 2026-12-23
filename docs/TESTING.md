@@ -130,8 +130,8 @@ reads `/proc` and `dumpsys`; it never touches the app.
 powershell -ExecutionPolicy Bypass -File tools\phone_stats.ps1 -Serial <serial> -Count 60 -Interval 5 -Out scans\<timestamp>\stats.csv
 ```
 
-Columns: PID, threads (`/proc/<pid>/task`), threads named `3dr-worker` (the reconstruction worker
-plus the 7 pool threads Tango3DR creates from it, so 8 while scanning), `service-*` threads, TOTAL PSS
+Columns: PID, threads (`/proc/<pid>/task`), threads named `3dr-worker` (the reconstruction
+worker; before 2026-12-23 also 7 threads of Tango3DR, so 8 while scanning), `service-*` threads, TOTAL PSS
 in kB. A healthy scan has a flat thread count; a leak shows as a count that grows with every frame.
 Crash/ANR check on the log: `Select-String -Path logcat_full.txt -Pattern "FATAL EXCEPTION|Fatal signal|ANR in io.github.zoryc.parallax"`.
 
@@ -152,7 +152,7 @@ install can delete it; one created by another install cannot be, and stays hidde
 Forced failures for recovery tests (**debug builds only**, read once per process):
 
 ```powershell
-& $adb -s <serial> shell setprop debug.scanner.fail rebuild     # our engine fails -> Tango3DR model + .dataset
+& $adb -s <serial> shell setprop debug.scanner.fail rebuild     # the rebuild fails -> model of the live scan + .dataset
 & $adb -s <serial> shell setprop debug.scanner.fail texturize   # texturing fails -> untextured model + .dataset
 & $adb -s <serial> shell setprop debug.scanner.fail documents   # Documents "not writable" -> storage dialog before a scan
 & $adb -s <serial> shell setprop debug.scanner.fail kill12      # the app kills itself before the 12th change of a file while saving
@@ -828,7 +828,7 @@ as a dataset too and a line says so. Each try is counted before it starts (`Scan
 
 | what happens | what is saved |
 |---|---|
-| the rebuild fails, or the app is killed once while rebuilding or texturing (out of memory) | the Tango3DR model, textured, and the scan as a dataset |
+| the rebuild fails, or the app is killed once while rebuilding or texturing (out of memory) | the model of the live scan, textured, and the scan as a dataset |
 | texturing fails, or killed a second time | the model without textures, and the dataset |
 | killed a third time, or no model can be made | the dataset |
 | Cancel | the dataset |
@@ -975,6 +975,25 @@ the real code), 2026-12-22:
 | killed once while texturing, live scan and dataset | went on by itself: Tango3DR model, textured |
 | killed twice, live scan and dataset | model without textures; live scan: dataset kept too |
 | AI library crashes (no GPU in the emulator) | went on by itself without AI, textured |
+
+### Our own engine runs the live scan (branch `claude/agitated-hopper-2d20c3`, 2026-12-23)
+
+Fusion, the mesh on the screen, Undo and Clear use `engine/live.h`; Tango3DR only makes the textures. "Tango3DR model" in the results above is
+now the model of the live scan by our engine. Numbers: [engine_own/RESULTS.md](engine_own/RESULTS.md).
+
+**Without a phone in the hand:** [`tools/live_check`](../tools/live_check/run.ps1) scans a stored dataset again with the app's native library, in
+`/data/local/tmp` of a phone or emulator (Android 12 or newer image that runs ARM programs). It touches no app. After a debug or release build:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File tools\live_check\run.ps1 -Serial <serial> -Dataset <folder> -Frames 16
+```
+
+It checks every frame, looking back, Undo, scanning on, Clear, the point cloud export, the model when the rebuild failed, and damaged files.
+2026-12-23, Android 12 emulator, debug (4 cm) and release (3 cm): all checks passed.
+
+**Still to test on a phone:** frame rate while scanning at 4, 3 and 2 cm (`tools\scan_log_stats.py` on the logcat; `3DScanJob` lines now name the
+stages `depth, fusion, texture frame, show`), time of Undo after a long scan, pause and resume, Undo with its preview and Clear by hand, face mode,
+the live colours, and saving with a failed rebuild (`debug.scanner.fail rebuild`).
 
 ### Parallax: Settings → Import scans from another folder (review fixes, 2026-12-08)
 

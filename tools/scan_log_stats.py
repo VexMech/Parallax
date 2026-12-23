@@ -21,12 +21,11 @@ from collections import defaultdict
 
 LINE = re.compile(r'^(\d\d-\d\d \d\d:\d\d:\d\d\.\d+)\s+(\d+)\s+(\d+)\s+([VDIWEF])\s+(\S+?)\s*:\s(.*)$')
 DEPTH = re.compile(r'fps ([\d.]+) .*raw depth new ([\d.]+)/s fused ([\d.]+)/s')
-JOB = re.compile(r'frame (\d+): (\d+) points, total (\d+) ms = retango (\d+), yuv (\d+), tango3dr (\d+), '
-                 r'texture frame (\d+), merge (\d+), pcl (\d+), post (\d+)(?:; writer queue (\d+))?')
+JOB = re.compile(r'frame (\d+): (\d+) points, total (\d+) ms = (.*?)(?:; writer queue (\d+).*)?$')
+STAGE = re.compile(r'([a-z][a-z0-9 ]*) ([\d.]+)')  # their names depend on the version of the app
 DRAW = re.compile(r'([\d.]+) fps, OnDrawFrame avg ([\d.]+) ms max ([\d.]+) ms, (\d+) block draws/frame, '
                   r'(\d+) blocks in GPU buffers, (\d+) uploads \(([\d.]+) MB\)')
 JPEG = re.compile(r'texture frame \d+: \d+x\d+, jpeg (\d+) ms')
-STAGES = ['total', 'retango', 'yuv', 'tango3dr', 'texture', 'merge', 'pcl', 'post']
 
 
 def med(values):
@@ -54,10 +53,10 @@ def summarise(path):
             elif tag == '3DScanJob':
                 j = JOB.search(msg)
                 if j:
-                    g = j.groups()
-                    s['job'].append([int(x) for x in g[2:10]])
-                    if g[10] is not None:
-                        s['queue'].append(int(g[10]))
+                    total, stages, queue = j.groups()[2:]
+                    s['job'].append(dict([('total', float(total))] + [(n, float(ms)) for n, ms in STAGE.findall(stages)]))
+                    if queue is not None:
+                        s['queue'].append(int(queue))
             elif tag == '3DScanDraw':
                 d = DRAW.search(msg)
                 if d:
@@ -77,8 +76,8 @@ def summarise(path):
              'fused_per_s_median': med([x[2] for x in moving]),
              'fused_share': round(sum(x[2] for x in moving) / sum(x[1] for x in moving), 3) if moving else None,
              'fused_frames': len(s['job'])}
-        for i, name in enumerate(STAGES):
-            r['job_%s_ms_median' % name] = med([j[i] for j in s['job']])
+        for name in (s['job'][0] if s['job'] else ()):
+            r['job_%s_ms_median' % name.replace(' ', '_')] = med([j[name] for j in s['job'] if name in j])
         r['writer_queue_median'] = med(s['queue'])
         r['writer_queue_max'] = max(s['queue']) if s['queue'] else None
         r['jpeg_ms_median'] = med(s['jpeg'])

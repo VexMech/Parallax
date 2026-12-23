@@ -10,12 +10,13 @@ Android app: nothing in `scanner/` or `common/` is built or changed. Results and
 | `src/dataset.h` | read-only dataset reader, mirrors `common/data/dataset.cc` (state, .tms, .mat, .pcl, rotation.txt) |
 | `src/eval_fork.cc` | CalculatedCausality fork's open core (`reconstruction/core.cc`, Tango3DR C API), replayed as `Reconstruction::Undo` does |
 | `src/eval_se2.cc` | supereight2 colour TSDF, single or multi-res; the `.pcl` points rebuilt into ARCore's depth image |
-| `src/eval_parallax.cc` | Parallax's own engine ([`engine/`](../../engine/README.md)), PC and phone: same replay and outputs, `--live 1` for per-frame times. Built by `engine/build.ps1` |
+| `src/eval_parallax.cc` | Parallax's own engine ([`engine/`](../../engine/README.md)), PC and phone: same replay and outputs, `--live 1` for per-frame times, `--app 1 [--undo 1]` for the app's live scan. Built by `engine/build.ps1` |
 | `src/holdout.cc` | is the detail in a mesh real? Compares meshes with depth frames left out of the fusion (`eval_parallax --hold-out 8`) |
 | `src/common.h` | welded mesh, PLY + OBJ (vertex colour) writers in the app's export frame, memory, timing |
 | `src/compat/unistd.h` | Windows stand-in for the fork's POSIX paging calls (Windows build only) |
 | `metrics.py` | mesh_stats + compare_meshes numbers, plane noise, flat-surface holes, desk-edge bevel |
 | `holes.py` | length of the open edges of models, and how much of it is small holes |
+| `live_mesh.py` | the mesh on the screen at the end of a live scan, from the dataset's `.bin` files (Tango3DR's or ours) |
 | `texture_detail.py` | contrast and placement of a texture's fine detail, against the photos |
 | `render.py` | offscreen side-by-side renders (shaded geometry + colour) from a dataset camera pose |
 | `run_all.py` | the quality runs and their metrics: `--set sweep` (fork weight threshold) and `--set main` (equal-band matrix) |

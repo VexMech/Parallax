@@ -264,8 +264,8 @@ public class Main extends AbstractActivity implements View.OnClickListener,
         JNI.extract(model.getAbsolutePath().getBytes(), Exporter.EXPORT_TYPE_POINTCLOUD);
       } else {
         // The final model comes from our own engine, which replays the scan. If that fails, or if the
-        // app was killed while doing it (most likely out of memory), the Tango3DR model is used: the
-        // one of the live scan, else replayed. Killed again: no texturing. So every scan ends up saved.
+        // app was killed while doing it (most likely out of memory), the coarser model of
+        // the live scan is used, or one made the same way. Killed again: no texturing. So every scan ends up saved.
         File mesh = new File(result, "mesh.obj");
         model = new File(result, System.currentTimeMillis() + Exporter.EXT_OBJ);
         boolean rebuilt = (attempt == 1) && AiDepth.rebuild(this, mesh, Math.min(0.02, Math.abs(mRes)), limit);

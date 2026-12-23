@@ -2,9 +2,9 @@
 
 Parallax's own 3D reconstruction engine: depth and colour frames in, a coloured triangle mesh out.
 It is one small C++17 library for both uses, the live preview (4 cm voxels) and the finer rebuild after
-the scan (2 cm). It is meant to replace Google's closed Tango3DR library.
+the scan (2 cm). It replaces Google's closed Tango3DR library.
 
-**Status:** it makes the final model after every scan. The live scan and the textures still use Tango3DR.
+**Status:** it does the live scan and makes the final model after it. Only the textures still use Tango3DR.
 Measured results: [docs/engine_own/RESULTS.md](../docs/engine_own/RESULTS.md).
 
 ## Use
@@ -30,6 +30,21 @@ parallax::Mesh model = engine.FullMesh();  // small floating pieces left out
 
 AI depth: integrate it as a second frame with the same pose and lower weights.
 
+## In the app: the live scan
+
+`common/thread/reconstr.cc` gives every frame to `LiveScan` (`live.h`) on its worker thread; the drawing thread only waits
+while finished meshes are swapped in.
+
+- Resolution, range, space clearing and noise filter are the settings `voxel`, `far_depth`, `clear_space` and
+  `min_piece_vertices`.
+- The blocks are drawn in groups of 2x2x2.
+- **Looking back** (the preview of Undo): `<n>.bin` in the dataset holds the meshes that frame `n` changed. Going back
+  reads the newest file of each block, so it needs no fusion.
+- **Undo** removes the later frames from the dataset and fuses the kept ones again. The shape is then exactly that of a scan
+  without the later frames.
+- **Memory**: at most 40,000 blocks (about 256 MB). Beyond that the blocks farthest from the camera are forgotten; their
+  mesh stays on the screen and in the model after the scan.
+
 ## In the app: the model after a scan
 
 `common/postproc/rebuild.cc` replays the saved dataset, right after a scan and for "Export as 3D model":
@@ -41,7 +56,7 @@ AI depth: integrate it as a second frame with the same pose and lower weights.
 4. Leave out loose pieces under 0.02 m2, then Tango3DR puts the textures on.
 
 `Settings::sure_depth = 1` makes depth beyond 1 m count less, the further the less. If the rebuild fails, the
-Tango3DR model is used as before, so a scan is never lost.
+model of the live scan is used, so a scan is never lost.
 
 ## How it works
 
@@ -63,6 +78,7 @@ at 2 cm voxels and 9 to 14 cm at 4 cm. The fixes tried cost detail everywhere el
 | `engine.cc` | fusing |
 | `mesh.cc`, `mc_table.h` | meshing |
 | `align.cc` | drawing the model's depth, and aligning a frame's depth to it |
+| `live.h`, `live.cc` | the live scan: drawing pieces, looking back, Undo, Clear |
 | `depth_points.cc` | points of a depth image back into that image |
 | `block.h` | storage of one block (internal) |
 | `tests/engine_test.cc` | tests on synthetic scenes |
@@ -100,10 +116,7 @@ Changed on purpose:
 ## Next parts
 
 1. **Done: the model after the scan**, see above.
-2. **Live preview.** Use it in `TangoScan::Update`, with meshing on its own thread. Measure the frame rate in
-   the real app, then decide between 4, 3 and 2 cm.
-3. **Texturing.** Tango3DR also makes the textures. Write our own, starting from the Apache-2.0 texturer
+2. **Done: the live scan**, see above. Still to do on a phone: measure the frame rate, then decide between 4, 3 and 2 cm.
+3. **Texturing.** Tango3DR still makes the textures. Write our own, starting from the Apache-2.0 texturer
    of the CalculatedCausality fork, which works on any mesh plus the dataset's pictures.
-4. **Remove Tango3DR** once nothing calls it. That includes the fallback in `Main.bindAR` and Undo.
-
-Until then the app has both engines in its code. The user sees no choice.
+4. **Remove Tango3DR** once nothing calls it.

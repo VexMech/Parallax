@@ -83,8 +83,7 @@ int main(int argc, char** argv) {
     double x;
     from.ReadState(n, w, h, x, x, x, x);
     Reconstruction& r = *new Reconstruction();
-    // no noise filter: with it, Undo may leave out a few small pieces that were on the screen before
-    r.Setup(argc > 3 ? atof(argv[3]) : 0.04, 0.01, 4, 1, false, false, false, true, argv[2]);
+    r.Setup(argc > 3 ? atof(argv[3]) : 0.04, 0.01, 4, 9, false, false, false, true, argv[2]);
 
     std::atomic<bool> done{false};
     double waited = 0;

@@ -1,6 +1,6 @@
 # Parallax's own engine: test results
 
-Date: 2026-12-22. Engine: [`engine/`](../../engine/README.md). Tools: [`tools/engine_eval/`](../../tools/engine_eval/README.md).
+Date: 2026-12-22, live scan 2026-12-23. Engine: [`engine/`](../../engine/README.md). Tools: [`tools/engine_eval/`](../../tools/engine_eval/README.md).
 Raw numbers: [`results/`](results/) (`own` = ours, `se2` = supereight2).
 
 ## In short
@@ -87,6 +87,68 @@ has surface at all, so the rest would be invented. The long edges are the ragged
 
 Raw numbers of the app's models: [`results/app_phone.txt`](results/app_phone.txt). Texture detail:
 [`texture_detail.py`](../../tools/engine_eval/texture_detail.py), holes and open edges: [`holes.py`](../../tools/engine_eval/holes.py).
+
+## The live scan (what is on the screen while scanning)
+
+Since 2026-12-23 the live scan, Undo and Clear run on this engine; Tango3DR only makes the textures. **Not measured on a phone in the
+app yet.** All numbers here are from the PC, with the app's settings (4 cm, 4 m, noise filter 9).
+
+Both live meshes were made from the same frames: Tango3DR's was stored by the phone during the scan (`live_mesh.py`), ours comes from
+replaying the scan through the app's code (`eval_parallax --app 1`). Both have seen all the frames they are compared with.
+
+| at the end of the scan, 4 cm | wall, Tango3DR | wall, ours | room, Tango3DR | room, ours |
+|---|---:|---:|---:|---:|
+| triangles | 36,521 | 34,837 | 44,950 | 43,796 |
+| typical distance from the depth, mm | 17.4 | 17.0 | 19.6 | 18.7 |
+| fine shape (1 = perfect) | 0.45 | 0.47 | 0.54 | 0.54 |
+| within 5 cm of the depth | 89.2 % | 88.3 % | 77.8 % | 78.2 % |
+| loose pieces | 28 | 26 | 51 | 56 |
+| holes under 5 cm | 52 | 17 | 74 | 23 |
+| surface only Tango3DR / only ours has, m² | 0.67 | 0.35 | 0.86 | 0.28 |
+
+So it is about as good: a little closer to the depth, a third of the small holes, slightly less surface at the edges. Single triangles are a bit
+rougher on flat walls.
+
+![Room](live_room.png)
+![Wall](live_wall.png)
+
+**Undo** fuses the kept frames again. The result has exactly the triangles the scan had at that frame. Looking back through the frames before
+deciding needs no fusion: 10 frames took 0.4 to 8 ms at 4 and 3 cm, up to 37 ms at 2 cm.
+
+| Undo of half the scan, 4 cm, PC | frames fused again | time | of that, reading the pictures |
+|---|---:|---:|---:|
+| room, 281 frames | 141 | 2.2 s | 1.7 s |
+| long scan, 684 frames | 343 | 5.8 s | 4.6 s |
+| three rooms, 843 frames | 422 | 6.7 s | 5.2 s |
+
+A phone will be slower. Undo runs in the background with a progress sign, as before. Most of the time is spent on the pictures, only needed for the
+colours.
+
+**Work per depth frame** (about 10 a second), fusion and mesh with the noise filter, PC, median / 90 %. Other programs were running, so read these
+as rough:
+
+| | 4 cm | 3 cm | 2 cm |
+|---|---:|---:|---:|
+| desk, ms | 3.9 / 4.7 | 5.2 / 7.1 | 10.4 / 13.2 |
+| wall, ms | 2.9 / 4.2 | 4.0 / 6.8 | 7.3 / 14.6 |
+| room, ms | 5.8 / 8.7 | 8.9 / 13.1 | 20.1 / 30.7 |
+| 843 frames, ms | 6.2 / 9.4 | | |
+
+- This is on the worker thread. The drawing thread only waits while finished meshes are swapped in: at most 0.25 ms.
+- The noise filter, off in the phone timings further down, costs about a fifth more (4 cm: 4.6 without, 5.5 with).
+- 1 cm is too heavy for a live scan: 87 / 160 ms on the PC. The picture stays fluid, but fewer depth frames get in.
+- Memory of the map: 1 to 4 MB at 4 cm, 11 MB for the 843 frames, 5 to 17 MB at 2 cm. It is limited to 40,000 blocks, about 256 MB; beyond that
+  the farthest blocks are forgotten, but stay on the screen and in the model after the scan.
+- Files for looking back: 273 KB per frame in the room at 4 cm (Tango3DR 328 KB), 1.1 MB at 2 cm.
+
+**The noise filter is exact now.** The first version looked only at the blocks that changed, so 62 specks stayed on the screen in the room and Undo could
+differ by a few triangles. It now follows a small piece into the blocks next to it.
+
+**The app's own code** (threads, dataset files, looking back, Undo, Clear, point cloud export, damaged files) was run with recorded frames on an
+emulator: [`tools/live_check`](../../tools/live_check/run.ps1), debug and release library, all checks passed. ARCore doesn't run there, so
+a real scan with the phone in the hand is still to be tested.
+
+Raw numbers: [`results/live/`](results/live/).
 
 ## What was compared
 

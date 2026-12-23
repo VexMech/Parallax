@@ -138,7 +138,7 @@ public class JNI
   public static native boolean didARjump();
 
   /**
-   * The last error the native code reported instead of exiting (Tango3DR failures and
+   * The last error the native code reported instead of exiting (texturing failures and
    * the like), or "" if there was none. Reading it clears it.
    */
   public static String takeError()

@@ -1,0 +1,14 @@
+tango3dr {"raw_triangles": 36521, "triangles": 36521, "components": 28, "largest_comp": 0.931, "open_edge_share": 0.061, "nonmanifold_edges": 0, "area_m2": 21.307}
+ours {"raw_triangles": 34837, "triangles": 34837, "components": 26, "largest_comp": 0.942, "open_edge_share": 0.061, "nonmanifold_edges": 0, "area_m2": 20.055, "shared_m2": 16.665, "near_1_5cm_m2": 3.043, "new_m2": 0.347, "missing_m2": 0.667, "d50_mm": 4.599, "d75_mm": 7.513, "d90_mm": 14.942, "d95_mm": 24.904, "d50_within5cm_mm": 4.54}
+build/live/tango_wall.obj: 36476 triangles, open edges 112.4 m; < 3 cm: 31 holes, 1.0 m, < 5 cm: 52 holes, 3.0 m, < 8 cm: 76 holes, 6.5 m, < 12 cm: 95 holes, 11.0 m
+build/live/app_wall_4.live.obj: 34816 triangles, open edges 104.9 m; < 3 cm: 11 holes, 0.4 m, < 5 cm: 17 holes, 0.9 m, < 8 cm: 27 holes, 2.5 m, < 12 cm: 51 holes, 8.6 m
+wall_20261206_1846.dataset: 17 left-out frames, 194037 depth pixels, 26897 relief windows
+  tango_wall.obj                     near1 0.299 near2 0.540 near5 0.892 median 17.4 mm | relief corr 0.448 gain 0.28 left 4.18 of 4.58 mm
+  app_wall_4.live.obj                near1 0.306 near2 0.544 near5 0.883 median 17.0 mm | relief corr 0.467 gain 0.34 left 4.24 of 4.58 mm
+tango3dr {"raw_triangles": 44950, "triangles": 44950, "components": 51, "largest_comp": 0.937, "open_edge_share": 0.061, "nonmanifold_edges": 0, "area_m2": 24.542}
+ours {"raw_triangles": 43796, "triangles": 43796, "components": 56, "largest_comp": 0.961, "open_edge_share": 0.064, "nonmanifold_edges": 0, "area_m2": 23.376, "shared_m2": 19.001, "near_1_5cm_m2": 4.1, "new_m2": 0.275, "missing_m2": 0.856, "d50_mm": 5.099, "d75_mm": 8.355, "d90_mm": 14.479, "d95_mm": 22.043, "d50_within5cm_mm": 5.047}
+build/live/tango_room.obj: 44914 triangles, open edges 136.7 m; < 3 cm: 48 holes, 1.5 m, < 5 cm: 74 holes, 3.8 m, < 8 cm: 102 holes, 7.7 m, < 12 cm: 127 holes, 13.5 m
+build/live/app_room_4.live.obj: 43766 triangles, open edges 137.5 m; < 3 cm: 14 holes, 0.4 m, < 5 cm: 23 holes, 1.2 m, < 8 cm: 46 holes, 4.7 m, < 12 cm: 84 holes, 14.2 m
+dataset: 36 left-out frames, 420630 depth pixels, 37017 relief windows
+  tango_room.obj                     near1 0.247 near2 0.457 near5 0.778 median 19.6 mm | relief corr 0.540 gain 0.31 left 5.21 of 6.19 mm
+  app_room_4.live.obj                near1 0.257 near2 0.473 near5 0.782 median 18.7 mm | relief corr 0.542 gain 0.36 left 5.26 of 6.19 mm

@@ -129,7 +129,8 @@ for the licences of bundled third-party code.
 - Google Tango3D Reconstruction (Tango3DR)
 - Huawei AR Engine
 
-Tango3DR comes from Google's archived Tango SDK. Its source code is not available, so it can't be rebuilt
+Tango3DR comes from Google's archived Tango SDK. Parallax only uses it to put the photos on the finished model;
+the scan and the model are made by its own [engine](engine/README.md). Tango3DR's source code is not available, so it can't be rebuilt
 or changed; the build only fixes its symbol table so that it links (see `scanner/app/build.gradle`).
 [third_party/README.md](third_party/README.md) lists these libraries and their licences.
 
