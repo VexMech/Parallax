@@ -17,7 +17,7 @@ namespace oc {
         bool valid;
     };
 
-    struct Comparator : public std::binary_function<Component, Component, bool>
+    struct Comparator
     {
         bool operator()(const Component& a, const Component& b) const
         {

@@ -7,7 +7,7 @@ import android.util.Log;
 import android.widget.Toast;
 
 import com.lvonasek.arcore3dscanner.R;
-import com.lvonasek.arcore3dscanner.main.JNI;
+import com.lvonasek.arcore3dscanner.ui.AbstractActivity;
 
 import java.io.File;
 import java.io.FileInputStream;
@@ -15,10 +15,9 @@ import java.io.InputStream;
 import java.security.MessageDigest;
 
 /**
- * Optional "Enhance with AI depth" (step 5), off by default. After a scan is saved, the
- * post-processing rebuilds the model from the scan's dataset with on-device AI depth filling the
- * gaps of ARCore's depth (common/ml/ai_rebuild.cc), then textures it as usual. With the setting off
- * or without a model nothing of this runs: no ML library is loaded and live scanning is unchanged.
+ * The final model after a scan (rebuild), and the optional "Enhance with AI depth", off by default:
+ * on-device AI depth that fills the gaps of ARCore's depth in that rebuild. With the setting off or
+ * without a model no ML library is loaded; live scanning never uses it.
  *
  * Model files (ModelInfo.DEFAULT.file):
  *  - downloaded by the app (ModelDownloader): getFilesDir()/ml/, checked against the SHA-256;
@@ -28,10 +27,7 @@ import java.security.MessageDigest;
 public final class AiDepth {
 
   private static final String TAG = "3DScanAI";
-  // guarded by AiDepth.class: a cancel is only sent to a rebuild that is running, and one that
-  // came (sCancelled) is honoured until enhance() has decided which model is used
-  private static boolean sRunning = false;
-  private static boolean sCancelled = false;
+  private static volatile boolean sRunning = false;   // a rebuild with AI depth, so the native library is loaded
 
   private AiDepth() {}
 
@@ -94,79 +90,29 @@ public final class AiDepth {
   }
 
   /**
-   * Called by the post-processing (Main, before texturing) with the ARCore-only model it would
-   * texture. If AI depth is on and a model is present, rebuilds the model from the dataset with
-   * AI depth, saves it next to the input as model_ai.obj and returns that file (the caller deletes
-   * it after texturing); otherwise, on failure or after cancelIfRunning(), returns null and the
-   * caller keeps the ARCore-only model.
+   * The final model after a scan: replays the scan's dataset (the one given to
+   * JNI.onARServiceConnected) through Parallax's own engine, with AI depth in the gaps if that is
+   * on and a model is present, and writes it as the untextured OBJ `output`. On failure returns
+   * false and leaves `output` as it was. Takes seconds, with AI depth minutes.
    */
-  public static File enhance(Context context, File input) {
-    if (!isEnabled(context))
-      return null;
+  public static boolean rebuild(Context context, File output, double voxel, double maxDepth) {
+    if (AbstractActivity.isDebugFailure("rebuild")) {
+      Log.e(TAG, "debug.scanner.fail rebuild");
+      return false;
+    }
     ModelInfo model = ModelInfo.DEFAULT;
-    File file = findModel(context, model);
+    File file = isEnabled(context) ? findModel(context, model) : null;
     if (file == null) {
-      Log.i(TAG, "AI depth is on but no model file: " + getDownloadedFile(context, model) + " / " + getManualFile(context, model));
-      return null;
-    }
-    if (!file.equals(getDownloadedFile(context, model)))
+      if (isEnabled(context))
+        Log.i(TAG, "AI depth is on but no model file: " + getDownloadedFile(context, model) + " / " + getManualFile(context, model));
+    } else if (!file.equals(getDownloadedFile(context, model))) {
       Log.i(TAG, "using the model placed by hand: " + file + " (sha256 " + sha256(file) + ")");
-    File output = new File(input.getParentFile(), "model_ai.obj");
-    File temp = new File(input.getParentFile(), "model_ai.tmp.obj");
-    synchronized (AiDepth.class) {
-      sRunning = true;
-      sCancelled = false;
     }
-    try {
-      boolean ok = nativeRebuild(file.getAbsolutePath(), model.name, model.version, model.kind, model.width,
-              model.height, model.promptWidth, model.promptHeight, model.fp16);
-      Log.i(TAG, "AI depth: " + nativeLastResult());
-      if (!ok)
-        return null;
-      // a half-written model never takes the place of model_ai.obj
-      if (!JNI.save(temp.getAbsolutePath().getBytes()) || !temp.renameTo(output)) {
-        Log.e(TAG, "AI depth: saving " + output + " failed");
-        removeIntermediate(temp);
-        removeIntermediate(output);
-        return null;
-      }
-      // a Back/Cancel during the save (after the rebuild ended) still skips the AI model: the
-      // user saw "AI depth skipped". From here on a Back is not a skip any more.
-      boolean cancelled;
-      synchronized (AiDepth.class) {
-        cancelled = sCancelled;
-        sRunning = false;
-      }
-      if (cancelled) {
-        Log.i(TAG, "AI depth: skipped by the user while saving, the ARCore-only model is used");
-        removeIntermediate(output);
-        return null;
-      }
-      return output;
-    } finally {
-      synchronized (AiDepth.class) {
-        sRunning = false;
-        nativeResetCancel();   // a cancel that came too late must not stop the next rebuild
-      }
-    }
-  }
-
-  /**
-   * Deletes the model_ai.obj that enhance() returned, the .mtl texturing wrote next to it, the
-   * model_ai.tmp.mtl that JNI.save wrote with the temporary file (the .obj was renamed, not it)
-   * and the files Poisson reconstruction writes next to its input (removePoissonIntermediate).
-   */
-  public static void removeIntermediate(File ai) {
-    if (ai == null)
-      return;
-    String path = ai.getPath();
-    String base = path.substring(0, path.length() - 4);           // without ".obj"
-    String tmpBase = base.endsWith(".tmp") ? base : base + ".tmp";
-    for (File f : new File[] {ai, new File(base + ".mtl"), new File(tmpBase + ".obj"), new File(tmpBase + ".mtl")}) {
-      if (f.exists() && !f.delete())
-        Log.w(TAG, "could not delete " + f);
-    }
-    removePoissonIntermediate(ai);
+    sRunning = file != null;
+    boolean ok = nativeRebuild(output.getAbsolutePath(), voxel, maxDepth, file == null ? null : file.getAbsolutePath(),
+            model.name, model.version, model.kind, model.width, model.height, model.promptWidth, model.promptHeight, model.fp16);
+    sRunning = false;
+    return ok;
   }
 
   /** Poisson reconstruction (postproc/poisson.cc) leaves <model>-before_poisson.ply and
@@ -182,29 +128,21 @@ public final class AiDepth {
   }
 
   /**
-   * Back or Cancel pressed while the post-processing runs (FileManager): stops the AI depth
-   * rebuild, and the post-processing textures the ARCore-only model instead. Returns true if a
-   * rebuild was running (the caller then does nothing else). Call on the UI thread.
+   * Back or Cancel pressed while the post-processing runs (FileManager): the rebuild goes on without
+   * the AI depth. Returns true if there was AI depth to skip (the caller then does nothing else).
+   * Call on the UI thread.
    */
   public static boolean cancelIfRunning(Context context) {
-    synchronized (AiDepth.class) {
-      if (!sRunning)
-        return false;
-      sCancelled = true;
-      nativeCancel();
-    }
+    if (!sRunning || !nativeSkip())
+      return false;
     Log.i(TAG, "AI depth: skipped by the user");
     Toast.makeText(context, R.string.ai_depth_skipped, Toast.LENGTH_LONG).show();
     return true;
   }
 
-  private static native boolean nativeRebuild(String modelPath, String name, String version, int kind,
-                                              int width, int height, int promptWidth, int promptHeight,
-                                              boolean fp16);
+  private static native boolean nativeRebuild(String output, double voxel, double maxDepth, String modelPath,
+                                              String name, String version, int kind, int width, int height,
+                                              int promptWidth, int promptHeight, boolean fp16);
 
-  private static native void nativeCancel();
-
-  private static native void nativeResetCancel();
-
-  private static native String nativeLastResult();
+  private static native boolean nativeSkip();
 }

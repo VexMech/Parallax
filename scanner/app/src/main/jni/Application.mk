@@ -1,5 +1,5 @@
 APP_STL      := c++_shared
-APP_CPPFLAGS += -std=c++11 -fexceptions -frtti
+APP_CPPFLAGS += -std=c++17 -fexceptions -frtti
 # 16 KB page size support (devices with 16 KB memory pages). NDK r28+ already
 # links this way by default; kept explicit so the alignment of our own libraries
 # does not depend on the NDK default. Check with tools/check_16kb.py.

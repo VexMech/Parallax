@@ -230,6 +230,7 @@ public class Main extends AbstractActivity implements View.OnClickListener,
     }
 
     if (texturize) {
+      final double dlimit = dmax;
       String export = pref.getString(getString(com.lvonasek.arcore3dscanner.R.string.pref_mode), "realtime");
       Service.process(getString(R.string.postprocessing), Service.SERVICE_POSTPROCESS,
               Main.this, () -> {
@@ -249,32 +250,38 @@ public class Main extends AbstractActivity implements View.OnClickListener,
                   JNI.extract((path + "pointcloud.ply").getBytes(), Exporter.EXPORT_TYPE_POINTCLOUD);
                   Service.finish(path + "pointcloud.ply");
                 } else {
-                  if (mToPostprocess != null) {
-                    JNI.onUndoButtonClicked(false, false);
-                  }
-
                   File i = input;
                   File o = obj;
                   if (mToPostprocess != null) {
                     i = new File(mToPostprocess, "model" + Exporter.EXT_OBJ);
                     o = new File(mToPostprocess, System.currentTimeMillis() + Exporter.EXT_OBJ);
-                    if (!JNI.save(i.getAbsolutePath().getBytes())) {
+                  }
+                  // The final model comes from our own engine, which replays the dataset. If that fails,
+                  // or if the app was killed while doing it (most likely out of memory; FileManager then
+                  // comes back here), the Tango3DR model is used: the one of the live scan, or replayed.
+                  // Killed again: no texturing. So every scan ends up saved.
+                  int attempt = Service.startAttempt(Main.this, t);
+                  boolean rebuilt = (attempt == 1) && !isFaceModeOn(Main.this) &&
+                          AiDepth.rebuild(Main.this, i, Math.min(0.02, Math.abs(mRes)), dlimit);
+                  if (!rebuilt && (attempt < 3) && ((mToPostprocess != null) || (attempt > 1))) {
+                    JNI.onUndoButtonClicked(false, false);
+                    if (!JNI.save(i.getAbsolutePath().getBytes()) && (mToPostprocess != null)) {
                       Service.reset(Main.this);
                       System.exit(0);
                     }
                   }
-                  // optional AI depth (off by default): rebuild with AI-filled gaps; on failure,
-                  // when it is off or skipped (Back/Cancel) ai is null and i is textured
-                  File ai = isFaceModeOn(Main.this) ? null : AiDepth.enhance(Main.this, i);
-                  File toTexture = ai != null ? ai : i;
-                  boolean textured = JNI.texturize(toTexture.getAbsolutePath().getBytes(), o.getAbsolutePath().getBytes(), poiss, analy);
-                  AiDepth.removeIntermediate(ai); // untextured model_ai.obj/.mtl in the dataset folder
+                  if (!i.exists()) { // killed even while replaying a dataset: it stays as it is
+                    Service.reset(Main.this);
+                    System.exit(0);
+                  }
+                  boolean textured = (attempt < 3) &&
+                          JNI.texturize(i.getAbsolutePath().getBytes(), o.getAbsolutePath().getBytes(), poiss, analy);
                   AiDepth.removePoissonIntermediate(i); // not part of a kept or exported dataset
                   if (textured) {
                     Service.finish(o.getAbsolutePath());
                   } else if (mToPostprocess == null) {
-                    //texturing failed (reported): save the untextured ARCore-only model and keep
-                    //the scan as a dataset that can be processed again (with AI depth too)
+                    //texturing failed (reported): save the untextured model and keep
+                    //the scan as a dataset that can be processed again
                     Log.e(TAG, "Texturing failed, saving the untextured model and the dataset");
                     Service.finishKeepingDataset(i.getAbsolutePath());
                   } else {

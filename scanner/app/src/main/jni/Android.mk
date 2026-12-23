@@ -15,7 +15,8 @@ LOCAL_C_INCLUDES := \
                     $(PROJECT_ROOT)/third_party/libpng/ \
                     $(PROJECT_ROOT)/third_party/opencv/include/ \
                     $(PROJECT_ROOT)/third_party/litert/include/ \
-                    $(PROJECT_ROOT)/common/
+                    $(PROJECT_ROOT)/common/ \
+                    $(PROJECT_ROOT)/engine/
 
 LOCAL_SRC_FILES := ../../../../../common/arcore/arcore.cc \
                    ../../../../../common/arcore/arengine.cc \
@@ -38,13 +39,14 @@ LOCAL_SRC_FILES := ../../../../../common/arcore/arcore.cc \
                    ../../../../../common/gl/glsl.cc \
                    ../../../../../common/gl/renderer.cc \
                    ../../../../../common/gl/scene.cc \
-                   ../../../../../common/ml/ai_jni.cc \
-                   ../../../../../common/ml/ai_rebuild.cc \
+                   ../../../../../common/ml/ai_points.cc \
                    ../../../../../common/ml/depth_align.cc \
                    ../../../../../common/ml/depth_model.cc \
                    ../../../../../common/ml/litert_runtime.cc \
                    ../../../../../common/postproc/optimizer.cc \
                    ../../../../../common/postproc/poisson.cc \
+                   ../../../../../common/postproc/rebuild.cc \
+                   ../../../../../common/postproc/rebuild_jni.cc \
                    ../../../../../common/postproc/texturize.cc \
                    ../../../../../common/tango/retango.cc \
                    ../../../../../common/tango/scan.cc \
@@ -52,6 +54,10 @@ LOCAL_SRC_FILES := ../../../../../common/arcore/arcore.cc \
                    ../../../../../common/thread/reconstr.cc \
                    ../../../../../common/thread/scene.cc \
                    ../../../../../common/thread/worker.cc \
+                   ../../../../../engine/align.cc \
+                   ../../../../../engine/depth_points.cc \
+                   ../../../../../engine/engine.cc \
+                   ../../../../../engine/mesh.cc \
                    app.cc \
                    renderer.cc
 

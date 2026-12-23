@@ -409,8 +409,8 @@ public abstract class AbstractActivity extends Activity {
 
   /**
    * Debug builds only: failures to force for recovery tests, from
-   * setprop debug.scanner.fail texturize,move,documents (read once per process).
-   * "texturize": native texturing fails; "move": IO.move fails after half of a copy;
+   * setprop debug.scanner.fail rebuild,texturize,move,documents (read once per process).
+   * "rebuild": our engine fails; "texturize": native texturing fails; "move": IO.move fails after half of a copy;
    * "documents": the write check of Documents/Parallax fails.
    */
   public static synchronized String getDebugFailures() {

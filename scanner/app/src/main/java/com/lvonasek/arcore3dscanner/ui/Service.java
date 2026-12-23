@@ -16,8 +16,10 @@ import android.util.Log;
 import com.lvonasek.arcore3dscanner.R;
 import com.lvonasek.arcore3dscanner.main.JNI;
 
+import java.io.File;
+
 /**
- * Runs saving and post-processing (Tango3DR texturing, Poisson) of a scan.
+ * Runs saving and post-processing (rebuild, Tango3DR texturing, Poisson) of a scan.
  *
  * It is a foreground service of type dataSync ("local file processing"), so the system
  * does not stop it when the user leaves the app during the minutes the work can take
@@ -40,6 +42,9 @@ public class Service extends android.app.Service
   /** Texturing failed: the link is the untextured model; keep the dataset as well. */
   public static final String SERVICE_KEEP_DATASET = "service_keep_dataset";
   public static final String SERVICE_SAVING_AS = "service_saving_as";
+  /** The dataset being made into a model, and how often that was started: see startAttempt. */
+  private static final String SERVICE_ATTEMPT_OF = "service_attempt_of";
+  private static final String SERVICE_ATTEMPT = "service_attempt";
 
   public static final int SERVICE_NOT_RUNNING = 0;
   public static final int SERVICE_POSTPROCESS = 1;
@@ -184,6 +189,36 @@ public class Service extends android.app.Service
     return PreferenceManager.getDefaultSharedPreferences(context).getBoolean(SERVICE_KEEP_DATASET, false);
   }
 
+  /**
+   * Post-processing of this dataset starts: 1, or more if the app was killed while it did the same
+   * before (reset() ends the count). The caller then takes simpler steps.
+   */
+  public static synchronized int startAttempt(Context context, String dataset)
+  {
+    SharedPreferences pref = PreferenceManager.getDefaultSharedPreferences(context);
+    boolean again = pref.getString(SERVICE_ATTEMPT_OF, "").equals(dataset);
+    int attempt = again ? pref.getInt(SERVICE_ATTEMPT, 0) + 1 : 1;
+    pref.edit().putString(SERVICE_ATTEMPT_OF, dataset).putInt(SERVICE_ATTEMPT, attempt).commit();
+    if (attempt > 1)
+      Log.w(TAG, "The app was killed while processing " + dataset + ", attempt " + attempt);
+    return attempt;
+  }
+
+  /** The dataset whose post-processing was cut off because the app was killed, or "". */
+  public static synchronized String getKilledJob(Context context)
+  {
+    if ((action != null) || (getRunning(context) != SERVICE_POSTPROCESS))
+      return "";
+    return PreferenceManager.getDefaultSharedPreferences(context).getString(SERVICE_ATTEMPT_OF, "");
+  }
+
+  /** Back to the state after the live scan was saved as `model`: post-processing is still to do. */
+  public static synchronized void repeatPostprocess(Context context, File model)
+  {
+    PreferenceManager.getDefaultSharedPreferences(context).edit().putInt(SERVICE_RUNNING, -SERVICE_SAVE)
+            .putString(SERVICE_LINK, model.getAbsolutePath()).commit();
+  }
+
   /** The name (without extension) the finished scan is being saved as, "" if none: a save
    *  that was interrupted goes on under the same name. Cleared by reset(). */
   public static synchronized String getSavingAs(Context context)
@@ -240,6 +275,8 @@ public class Service extends android.app.Service
     e.putString(SERVICE_ERROR, "");
     e.putBoolean(SERVICE_KEEP_DATASET, false); //a new job: nothing of an earlier save applies
     e.putString(SERVICE_SAVING_AS, "");
+    if (serviceId == SERVICE_SAVE)
+      e.remove(SERVICE_ATTEMPT_OF); //a new scan in the same place
     e.commit();
     activity.runOnUiThread(() -> {
       try {
@@ -312,6 +349,8 @@ public class Service extends android.app.Service
     SharedPreferences.Editor e = PreferenceManager.getDefaultSharedPreferences(context).edit();
     e.putInt(SERVICE_RUNNING, SERVICE_NOT_RUNNING);
     e.putString(SERVICE_LINK, "");
+    e.remove(SERVICE_ATTEMPT_OF);
+    e.remove(SERVICE_ATTEMPT);
     //the finished job is done with: in the same commit, so a kill cannot leave half of it
     e.putBoolean(SERVICE_KEEP_DATASET, false);
     e.putString(SERVICE_SAVING_AS, "");

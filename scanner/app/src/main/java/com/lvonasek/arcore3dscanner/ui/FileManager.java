@@ -156,6 +156,16 @@ public class FileManager extends AbstractActivity implements View.OnClickListene
     mCancel.setVisibility(View.GONE);
     mProgress.setVisibility(View.GONE);
 
+    //the app was killed during the post-processing: do it again, in simpler steps (see Main)
+    String killed = Service.getKilledJob(this);
+    if (killed.endsWith(Exporter.EXT_DATASET)) {
+      mAdd.setVisibility(View.GONE);
+      showProgress();
+      startActivity(new Intent(this, Main.class).putExtra(FILE_KEY, killed));
+      return;
+    } else if (!killed.isEmpty())
+      Service.repeatPostprocess(this, new File(killed, "model" + Exporter.EXT_OBJ));
+
     int service = Service.getRunning(this);
     if (service > Service.SERVICE_NOT_RUNNING) {
       mAdd.setVisibility(View.GONE);
