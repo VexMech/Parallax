@@ -105,8 +105,8 @@ int main(int argc, char** argv) {
     std::thread mesher;
     if (threaded) mesher = std::thread([&] {
         while (!stop) {
-            auto changed = engine.TakeChangedBlocks();
-            for (auto& b : changed) background += (long long)engine.MeshBlock(b).triangles.size();
+            auto changed = engine.MeshChangedBlocks();
+            for (auto& b : changed) background += (long long)b.mesh.triangles.size();
             if (changed.empty()) std::this_thread::yield();
         }
     });
@@ -157,9 +157,9 @@ int main(int argc, char** argv) {
         size_t changedBlocks = 0, triangles = 0;
         if (live && !threaded) {
             Clock t2;
-            auto changed = engine.TakeChangedBlocks();
-            for (auto& b : changed) triangles += engine.MeshBlock(b).triangles.size();
+            auto changed = engine.MeshChangedBlocks();
             m = t2.ms();
+            for (auto& b : changed) triangles += b.mesh.triangles.size();
             changedBlocks = changed.size();
         }
         points += (double)pts.size();

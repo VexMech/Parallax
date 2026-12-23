@@ -152,15 +152,25 @@ void Engine::Extract(const Samples& s, float voxel, Mesh& mesh, std::vector<uint
     }
 }
 
-Mesh Engine::MeshBlock(const BlockIndex& index) const {
-    Samples samples;
+std::vector<BlockMesh> Engine::MeshChangedBlocks() {
+    std::vector<BlockMesh> result;
+    std::vector<Samples> samples;  // of the blocks with a surface
+    std::vector<size_t> owner;     // whose they are in `result`
     {
+        // all copied at once, or a frame fused halfway would leave gaps between blocks
         std::lock_guard<std::mutex> lock(mutex_);
-        if (!CopySamples(index, samples)) return Mesh();
+        result.reserve(changed_.size());
+        samples.reserve(changed_.size());
+        for (const BlockIndex& index : changed_) {
+            samples.emplace_back();
+            if (CopySamples(index, samples.back())) owner.push_back(result.size());
+            else samples.pop_back();
+            result.push_back({index, Mesh()});
+        }
+        changed_.clear();
     }
-    Mesh mesh;
-    Extract(samples, settings_.voxel, mesh, nullptr);
-    return mesh;
+    for (size_t i = 0; i < samples.size(); ++i) Extract(samples[i], settings_.voxel, result[owner[i]].mesh, nullptr);
+    return result;
 }
 
 Mesh Engine::FullMesh(float min_piece_area) const {

@@ -20,6 +20,20 @@ namespace parallax {
 
 namespace {
 const BlockIndex kNoBlock(std::numeric_limits<int>::max());
+const int kColourMemory = 20;  // colour is the mean of about this many frames, so it follows new light
+
+// Averages one pixel into a voxel's colour. mean.a: 0 = none yet, 1 = only one from far off the surface,
+// which the first close one replaces, above that = close ones + 1.
+void AddColour(glm::u8vec4& mean, const uint8_t* rgb, bool close) {
+    if (!close && mean.a) return;
+    const int share = std::max<int>(mean.a, 1);
+    for (int k = 0; k < 3; ++k) {
+        const int difference = rgb[k] - mean[k];
+        const int step = difference / share;
+        mean[k] = (uint8_t)(mean[k] + (step ? step : (difference > 0) - (difference < 0)));  // never stuck
+    }
+    mean.a = (uint8_t)(close ? std::min(share + 1, kColourMemory) : 1);
+}
 
 Settings Complete(Settings s) {
     if (s.truncation <= 0) s.truncation = std::max(3 * s.voxel, 0.08f);
@@ -37,7 +51,7 @@ Engine::Block* Engine::Find(const BlockIndex& index) const {
 
 // False for everything unusable, NaN included.
 bool Engine::Usable(float depth, float weight) const {
-    return depth > 0 && depth >= settings_.min_depth && depth <= settings_.max_depth && weight > 0;
+    return depth > 0 && depth >= settings_.min_depth && std::isfinite(depth) && weight > 0;
 }
 
 void Engine::Integrate(const DepthMap& depth, const ColourImage& colour, const glm::mat4& camera_to_world) {
@@ -51,7 +65,7 @@ void Engine::Integrate(const DepthMap& depth, const ColourImage& colour, const g
     const glm::mat4 world_to_camera = glm::inverse(camera_to_world);
     const Camera& c = depth.camera;
     float farthest = 0;
-    for (float d : depth.depth) farthest = d <= settings_.max_depth ? std::max(farthest, d) : farthest;
+    for (float d : depth.depth) farthest = std::isfinite(d) ? std::max(farthest, d) : farthest;
     const float side = kSide * settings_.voxel;
     const float radius = 0.5f * std::sqrt(3.0f) * side;
     // inward normals of the four side planes of the view
@@ -77,7 +91,7 @@ void Engine::Allocate(const DepthMap& depth, const glm::mat4& camera_to_world) {
     for (int v = 0; v < depth.height; ++v) {
         for (int u = 0; u < depth.width; ++u) {
             const float d = depth.depth[v * depth.width + u];
-            if (!Usable(d, depth.weight[v * depth.width + u])) continue;
+            if (!Usable(d, depth.weight[v * depth.width + u]) || d > settings_.max_depth) continue;
             const glm::vec3 point(camera_to_world * glm::vec4((u - c.cx) / c.fx * d, (v - c.cy) / c.fy * d, d, 1.0f));
             const glm::vec3 step = glm::normalize(point - origin) * (settings_.truncation / steps);
             for (int i = -steps; i <= steps; ++i) {
@@ -118,6 +132,7 @@ void Engine::Update(Block& block, const DepthMap& depth, const ColourImage& colo
                 // distance to the measured point along the viewing ray
                 const float distance = (d - p.z) * std::sqrt(px * px + py * py + 1.0f);
                 if (distance < -truncation) continue;  // hidden behind the surface: unknown
+                if (d > settings_.max_depth && distance < truncation) continue;  // too far for a surface
                 const float measured = std::min(distance / truncation, 1.0f);
 
                 const int i = Block::At(x, y, z);
@@ -133,13 +148,11 @@ void Engine::Update(Block& block, const DepthMap& depth, const ColourImage& colo
                 tsdf = updated;
                 weight = std::min(weight + w, settings_.max_weight);
 
-                if (colour.data && std::fabs(distance) < 2 * settings_.voxel) {  // only voxels at the surface
+                if (colour.data && distance < truncation) {  // only voxels at the surface
                     const float cu = cc.fx * px + cc.cx + 0.5f, cv = cc.fy * py + cc.cy + 0.5f;
                     if (!(cu >= 0 && cv >= 0 && cu < colour.width && cv < colour.height)) continue;
                     const uint8_t* rgb = colour.data + (ptrdiff_t)colour.stride * (int)cv + colour.pixel_bytes * (int)cu;
-                    glm::u8vec4& mean = block.colour[i];
-                    if (mean.a < 255) mean.a++;
-                    for (int k = 0; k < 3; ++k) mean[k] = (uint8_t)((mean[k] * (mean.a - 1) + rgb[k] + mean.a / 2) / mean.a);
+                    AddColour(block.colour[i], rgb, std::fabs(distance) < 2 * settings_.voxel);
                 }
             }
         }
@@ -152,19 +165,10 @@ void Engine::Update(Block& block, const DepthMap& depth, const ColourImage& colo
             for (int dx = 0; dx <= changed_x0; ++dx) changed_.insert(block.index - glm::ivec3(dx, dy, dz));
 }
 
-std::vector<BlockIndex> Engine::TakeChangedBlocks() {
-    std::lock_guard<std::mutex> lock(mutex_);
-    std::vector<BlockIndex> result;
-    for (const BlockIndex& index : changed_)
-        if (Find(index)) result.push_back(index);
-    changed_.clear();
-    return result;
-}
-
 void Engine::Clear() {
     std::lock_guard<std::mutex> lock(mutex_);
+    for (const auto& entry : blocks_) changed_.insert(entry.first);
     blocks_.clear();
-    changed_.clear();
 }
 
 size_t Engine::BlockCount() const {

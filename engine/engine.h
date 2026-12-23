@@ -4,8 +4,8 @@
 // a truncated signed distance to the surface (TSDF), a weight and a colour. The same code runs the
 // live preview (about 4 cm voxels) and the finer rebuild after the scan (about 1.5 cm).
 //
-// Threads: every public method may be called from any thread. MeshBlock() holds the lock only while
-// it copies a block, so a mesh thread never holds up Integrate() for longer than that.
+// Threads: every public method may be called from any thread. Meshing holds the lock only while it
+// copies voxels, so a mesh thread hardly holds up Integrate().
 //
 // Derived from supereight2 (https://github.com/ethz-mrl/supereight2), see NOTICE.txt.
 // SPDX-FileCopyrightText: 2016-2019 Emanuele Vespa
@@ -31,8 +31,8 @@ struct Settings {
     float voxel = 0.04f;        // voxel size (m)
     float truncation = 0;       // half-width of the band around the surface that is stored (m);
                                 // 0 = 3 voxels, but at least 8 cm because of ARCore's depth noise
-    float min_depth = 0.01f;    // depth outside this range is ignored (m)
-    float max_depth = 7.0f;
+    float min_depth = 0.01f;    // nearer depth is ignored (m)
+    float max_depth = 7.0f;     // farther depth makes no surface, it only clears the space before it (m)
     float max_weight = 20.0f;   // cap of a voxel's weight: lower forgets moved things sooner
 };
 
@@ -65,6 +65,10 @@ struct Mesh {
 };
 
 using BlockIndex = glm::ivec3;
+struct BlockMesh {
+    BlockIndex block;
+    Mesh mesh;  // empty: nothing there (any more)
+};
 struct BlockHash {
     size_t operator()(const BlockIndex& b) const {
         return (size_t)b.x * 73856093u ^ (size_t)b.y * 19349669u ^ (size_t)b.z * 83492791u;
@@ -86,19 +90,18 @@ public:
     // space: voxels the camera sees through move back towards "empty".
     void Integrate(const DepthMap& depth, const ColourImage& colour, const glm::mat4& camera_to_world);
 
-    // Blocks whose mesh may have changed since the last call. Re-meshing exactly these keeps the
-    // whole surface free of cracks. A block's mesh can become empty. A change of colour alone does not
-    // count.
-    std::vector<BlockIndex> TakeChangedBlocks();
-
-    // The surface inside one block. Vertices on a border shared with the next block are identical.
-    Mesh MeshBlock(const BlockIndex& index) const;
+    // The new meshes of all blocks whose surface may have changed since the last call, for a preview.
+    // They all show the same moment and share identical border vertices, so replacing exactly these
+    // blocks leaves no cracks. A change of colour alone does not count. Left as they are, because it
+    // hardly shows: normals at the border of an unchanged block can be slightly old, and at the edge of
+    // the map a single triangle can come late.
+    std::vector<BlockMesh> MeshChangedBlocks();
 
     // Everything as one mesh with shared vertices; connected pieces smaller than min_piece_area (m2)
     // are left out. Call it while no frame is being fused, or block borders may not match.
     Mesh FullMesh(float min_piece_area = 0.005f) const;
 
-    void Clear();
+    void Clear();  // the removed blocks count as changed
 
     size_t BlockCount() const;
     size_t MemoryBytes() const;

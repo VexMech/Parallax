@@ -1,0 +1,23 @@
+# Builds Parallax's own reconstruction engine (engine/) on Linux and runs its tests.
+name: Engine tests
+
+on:
+  push:
+    branches: ['**']
+    paths: ['engine/**', 'third_party/glm/**', '.github/workflows/engine.yml']
+  pull_request:
+    paths: ['engine/**', 'third_party/glm/**', '.github/workflows/engine.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: cmake -S engine -B build/engine -DCMAKE_BUILD_TYPE=Release
+      - run: cmake --build build/engine --target engine_test --parallel
+      - run: build/engine/engine_test

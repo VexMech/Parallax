@@ -15,7 +15,7 @@ struct Engine::Block {
     const BlockIndex index;
     float tsdf[kVoxels] = {};          // distance to the surface / truncation, -1 (behind) to 1 (free)
     float weight[kVoxels] = {};        // 0 = never seen
-    glm::u8vec4 colour[kVoxels] = {};  // r, g, b, number of colours averaged
+    glm::u8vec4 colour[kVoxels] = {};  // r, g, b, state (see AddColour)
 };
 
 }  // namespace parallax
