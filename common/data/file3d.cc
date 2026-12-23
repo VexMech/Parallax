@@ -30,11 +30,16 @@ namespace oc {
     }
 
     File3d::~File3d() {
-        fclose(file);
+        if (file)
+            fclose(file);
     }
 
     void File3d::ReadModel(int subdivision, std::vector<Mesh>& output) {
         assert(!writeMode);
+        if (!file) {
+            LOGE("%s not readable", path.c_str());
+            return;
+        }
         ReadHeader();
         if (type == PCL)
             ParsePCL(subdivision, output);
@@ -46,8 +51,12 @@ namespace oc {
             assert(false);
     }
 
-    void File3d::WriteModel(std::vector<Mesh>& model, bool extra) {
+    bool File3d::WriteModel(std::vector<Mesh>& model, bool extra) {
         assert(writeMode);
+        if (!file) {
+            LOGE("%s not writable", path.c_str());
+            return false;
+        }
         //count vertices and faces
         vertexCount = 0;
         std::vector<unsigned long> vectorSize;
@@ -79,6 +88,11 @@ namespace oc {
             }
         } else
             assert(false);
+        if ((fflush(file) != 0) || ferror(file))
+            failed = true;
+        if (failed)
+            LOGE("Writing %s failed", path.c_str());
+        return !failed;
     }
 
     void File3d::CleanStr(std::string& str) {
@@ -542,6 +556,10 @@ namespace oc {
             std::string shortBase = base.substr(index + 1, base.length());
             fprintf(file, "mtllib %s.mtl\n", shortBase.c_str());
             FILE* mtl = fopen((base + ".mtl").c_str(), "w");
+            if (!mtl) {
+                failed = true;
+                return;
+            }
             for (unsigned int i = 0; i < model.size(); i++) {
                 if (model[i].vertices.empty())
                     continue;
@@ -571,7 +589,10 @@ namespace oc {
                     fprintf(mtl, "map_Kd %s\n\n", name.substr(start, name.size()).c_str());
                 }
             }
-            fclose(mtl);
+            if (ferror(mtl))
+                failed = true;
+            if (fclose(mtl) != 0)
+                failed = true;
         }
     }
 

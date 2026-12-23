@@ -273,7 +273,7 @@ namespace oc {
         //the direction of the surface, without its roughness: a fine model has too much of that to compare
         //neighbours. The back of a thin object does not count.
         for (int id = 0; id < (int)points.size(); id++) {
-            glm::vec3 sum(0);
+            glm::vec3 sum = normals[id]; //large triangles have no centre near
             glm::ivec3 cell = Cell(points[id], kNormalCell);
             for (int x = -1; x <= 1; x++)
                 for (int y = -1; y <= 1; y++)

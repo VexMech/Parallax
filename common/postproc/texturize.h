@@ -53,6 +53,7 @@ private:
     //texels swapping
     std::vector<TexelBase> ReadTexels(std::string filename);
     void WriteTexels(std::string filename);
+    std::string GetTexelFile(int frame);
 
 private:
     //per frame data
@@ -63,6 +64,7 @@ private:
 
     //input data
     Dataset* dataset;
+    std::string folder; //of the model, for the texels
     double cx, cy, fx, fy;
     std::map<int, double> frames;
     std::vector<Mesh> geom;

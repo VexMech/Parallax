@@ -5,8 +5,10 @@ import android.util.Log;
 import java.io.BufferedInputStream;
 import java.io.BufferedOutputStream;
 import java.io.File;
+import java.io.FileDescriptor;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
+import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
@@ -34,6 +36,12 @@ public class IO {
             r.run();
     }
 
+    /** Waits until a file is really on the storage (not in tests: they kill the app, not the phone). */
+    public static void sync(FileDescriptor file) throws IOException {
+        if (onStep == null)
+            file.sync();
+    }
+
     /** Copies one file; returns false (and removes a partial copy) on any error. */
     public static boolean copyFile(File src, File dst) {
         boolean ok = false;
@@ -45,7 +53,7 @@ public class IO {
                 step();
                 out.write(buf, 0, len);
             }
-            out.getFD().sync();
+            sync(out.getFD());
             ok = dst.length() == src.length();
         } catch (Exception e) {
             e.printStackTrace();
@@ -69,6 +77,7 @@ public class IO {
 
     /** Moves a file, also to another storage. */
     public static boolean move(File src, File dst) {
+        step();
         return src.renameTo(dst) || (copyFile(src, dst) && src.delete());
     }
 

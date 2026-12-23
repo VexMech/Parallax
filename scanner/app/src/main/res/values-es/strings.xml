@@ -104,8 +104,8 @@
     </string-array>
     <string name="clearing">Limpieza de espacio</string>
     <string name="clearing_summary">Esta función borra los datos de la escena que solo estaban visibles temporalmente.</string>
-    <string name="live_scan_only">Solo para la imagen durante el escaneo, no para el modelo guardado.</string>
-    <string name="live_scan_resolution">Para la imagen durante el escaneo. El modelo guardado siempre tiene 2 cm, o 1 cm si lo elige aquí.</string>
+    <string name="live_scan_only">Solo para la imagen durante el escaneo y para nubes de puntos, no para el modelo guardado.</string>
+    <string name="live_scan_resolution">Para la imagen durante el escaneo y para nubes de puntos. El modelo guardado siempre tiene 2 cm, o 1 cm si lo elige aquí.</string>
 
     <!-- Editor !-->
     <string name="editor_main_colors">Colores</string>

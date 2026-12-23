@@ -56,7 +56,7 @@ public class JNI
   public static native boolean save(byte[] name);
 
   // Save current 3D model with textures (editor usage)
-  public static native void saveWithTextures(byte[] name);
+  public static native boolean saveWithTextures(byte[] name);
 
   // Set parameters of texturing
   public static native void setTextureParams(int detail, int res, int count);

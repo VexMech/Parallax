@@ -104,8 +104,8 @@
     </string-array>
     <string name="clearing">Svuotamento dello spazio</string>
     <string name="clearing_summary">Questa funzione cancella i dati dalla scena che erano visibili solo temporaneamente.</string>
-    <string name="live_scan_only">Solo per l\'immagine durante la scansione, non per il modello salvato.</string>
-    <string name="live_scan_resolution">Per l\'immagine durante la scansione. Il modello salvato ha sempre 2 cm, o 1 cm se lo si sceglie qui.</string>
+    <string name="live_scan_only">Solo per l\'immagine durante la scansione e per le nuvole di punti, non per il modello salvato.</string>
+    <string name="live_scan_resolution">Per l\'immagine durante la scansione e per le nuvole di punti. Il modello salvato ha sempre 2 cm, o 1 cm se lo si sceglie qui.</string>
 
     <!-- Editor !-->
     <string name="editor_main_colors">Colori</string>

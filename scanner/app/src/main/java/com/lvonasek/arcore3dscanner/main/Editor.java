@@ -57,6 +57,7 @@ public class Editor extends View implements Button.OnClickListener, View.OnTouch
   private Point mCircleCenter;
   private float mCircleRadius;
   private boolean mShowNormals;
+  private volatile boolean mSaving = false;
 
   private boolean mBackShown;
   private boolean mComplete;
@@ -130,6 +131,9 @@ public class Editor extends View implements Button.OnClickListener, View.OnTouch
   }
 
   public boolean initialized() { return mInitialized; }
+
+  /** The app must not end now. */
+  public boolean isSaving() { return mSaving; }
 
   public boolean movingLocked()
   {
@@ -416,20 +420,28 @@ public class Editor extends View implements Button.OnClickListener, View.OnTouch
     final EditText input = new EditText(mContext);
     builder.setView(input);
     builder.setPositiveButton(mContext.getString(android.R.string.ok), (dialog, which) -> {
-      String name = input.getText().toString();
+      String name = input.getText().toString().trim();
+      if (name.isEmpty() || name.startsWith(".") || name.contains("/")) {
+        Toast.makeText(mContext, R.string.invalid_name, Toast.LENGTH_LONG).show();
+        return;
+      }
       if (new File(AbstractActivity.getScansPath(), name + Exporter.EXT_OBJ).exists()) {
         Toast.makeText(mContext, R.string.name_exists, Toast.LENGTH_LONG).show();
         return;
       }
+      if (mSaving)
+        return;
+      mSaving = true;
       mProgress.setVisibility(View.VISIBLE);
       new Thread(() -> {
         File folder = new File(AbstractActivity.getTempPath(), "edited");
         IO.deleteRecursive(folder);
         folder.mkdirs();
         File obj = new File(folder, System.currentTimeMillis() + Exporter.EXT_OBJ);
-        JNI.saveWithTextures(obj.getAbsolutePath().getBytes());
-        File saved = AbstractActivity.getStore().saveModel(obj, new File(folder, "position.txt"), name);
+        File saved = !JNI.saveWithTextures(obj.getAbsolutePath().getBytes()) ? null :
+                AbstractActivity.getStore().saveModel(obj, new File(folder, "position.txt"), name);
         IO.deleteRecursive(folder);
+        mSaving = false;
         mContext.runOnUiThread(() -> {
           mProgress.setVisibility(View.GONE);
           Toast.makeText(mContext, saved == null ? mContext.getString(R.string.model_not_saved) :

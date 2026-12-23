@@ -5,12 +5,12 @@ import android.util.Log;
 import com.lvonasek.arcore3dscanner.ui.AbstractActivity;
 import com.lvonasek.utils.IO;
 
+import java.io.BufferedReader;
 import java.io.File;
-import java.io.FileInputStream;
+import java.io.FileReader;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashSet;
-import java.util.Scanner;
 
 public class Exporter
 {
@@ -78,11 +78,9 @@ public class Exporter
 
   public static String getMtlResource(String obj)
   {
-    //closed on every path: an open file cannot be renamed on some file systems (export())
-    try (Scanner sc = new Scanner(new FileInputStream(obj)))
+    try (BufferedReader in = new BufferedReader(new FileReader(obj)))
     {
-      while(sc.hasNext()) {
-        String line = sc.nextLine();
+      for (String line = in.readLine(); line != null; line = in.readLine()) {
         if (line.startsWith("mtllib")) {
           return line.substring(7);
         }
@@ -103,10 +101,9 @@ public class Exporter
     if (mtlLib != null) {
       output.add(mtlLib);
       output.add(mtlLib + ".png");
-      try (Scanner sc = new Scanner(new FileInputStream(new File(file.getParent(), mtlLib))))
+      try (BufferedReader in = new BufferedReader(new FileReader(new File(file.getParent(), mtlLib))))
       {
-        while(sc.hasNext()) {
-          String line = sc.nextLine();
+        for (String line = in.readLine(); line != null; line = in.readLine()) {
           if (line.startsWith("map_") || line.startsWith("norm")) {
             String filename = line.substring(line.indexOf(" ") + 1);
             if (!files.contains(filename)) {

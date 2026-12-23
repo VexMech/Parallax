@@ -28,6 +28,7 @@ std::vector<int> Texturize::GetFrames() {
 
 void Texturize::Process(Dataset* dataset, std::string model, bool finalRender) {
     this->dataset = dataset;
+    folder = model.substr(0, model.rfind('/') + 1);
 
     std::chrono::steady_clock::time_point begin = std::chrono::steady_clock::now();
     LoadModel(model);
@@ -153,7 +154,7 @@ void Texturize::ProjectFrames(bool edges) {
         }
 
         //texturize
-        WriteTexels(dataset->GetFileName(it->first, ".tex"));
+        WriteTexels(GetTexelFile(it->first));
         if (!texels.empty()) {
             if (!edges) {
                 ColorMapping(dx, dy);
@@ -189,7 +190,7 @@ void Texturize::RemoveBadFrames() {
     for (std::map<int, double>::const_iterator it = frames.begin(); it != frames.end(); ++it) {
         long count = 0;
         long diff = 0;
-        std::vector<TexelBase> data = ReadTexels(dataset->GetFileName(it->first, ".tex"));
+        std::vector<TexelBase> data = ReadTexels(GetTexelFile(it->first));
         for (TexelBase& texel : data) {
             int index = (geom[texel.submodel].image->GetWidth() * texel.v + texel.u) * 4;
             diff += abs(geom[texel.submodel].image->GetData()[index + 0] - texel.r);
@@ -210,7 +211,7 @@ void Texturize::RemoveBadFrames() {
 
         //check if the frame could be still deleted
         int invalid = 0;
-        std::vector<TexelBase> data = ReadTexels(dataset->GetFileName(i, ".tex"));
+        std::vector<TexelBase> data = ReadTexels(GetTexelFile(i));
         for (TexelBase& texel : data) {
             int index = (geom[texel.submodel].image->GetWidth() * texel.v + texel.u) * 4 + 3;
             if (geom[texel.submodel].image->GetData()[index] <= 1) {
@@ -435,22 +436,20 @@ void Texturize::Process(unsigned long &index, int &x1, int &x2, int &y, glm::dve
     }
 }
 
+//in the folder of the model: the dataset may be the user's own
+std::string Texturize::GetTexelFile(int frame) {
+    return folder + std::to_string(frame) + ".tex";
+}
+
 std::vector<TexelBase> Texturize::ReadTexels(std::string filename) {
-
-    //read data
-    unsigned long size = 0;
-    FILE* file = fopen(filename.c_str(), "rb");
-    fread(&size, sizeof(unsigned long), 1, file);
-    TexelBase* data = new TexelBase[size];
-    fread(data, sizeof(TexelBase), size, file);
-    fclose(file);
-
-    //convert into vector
     std::vector<TexelBase> output;
-    for (unsigned long i = 0; i < size; i++) {
-        output.push_back(data[i]);
-    }
-    delete[] data;
+    FILE* file = fopen(filename.c_str(), "rb");
+    if (!file)
+        return output;
+    TexelBase texel;
+    while (fread(&texel, sizeof(TexelBase), 1, file) == 1)
+        output.push_back(texel);
+    fclose(file);
     return output;
 }
 
@@ -470,10 +469,7 @@ void Texturize::WriteTexels(std::string filename) {
     }
 
     //write the data into a file
-    unsigned long size = data.size();
-    FILE* file = fopen(filename.c_str(), "wb");
-    fwrite(&size, sizeof(unsigned long), 1, file);
-    fwrite(&data[0], sizeof(TexelBase), size, file);
-    fclose(file);
+    if (!Dataset::WriteFileReported(filename, data.data(), data.size() * sizeof(TexelBase)))
+        remove(filename.c_str());
 }
 }

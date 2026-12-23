@@ -32,6 +32,7 @@ import com.lvonasek.arcore3dscanner.R;
 import com.lvonasek.arcore3dscanner.ml.AiDepth;
 import com.lvonasek.arcore3dscanner.main.Exporter;
 import com.lvonasek.arcore3dscanner.main.Main;
+import com.lvonasek.arcore3dscanner.main.OldScans;
 import com.lvonasek.arcore3dscanner.main.ScanStore;
 import com.lvonasek.utils.Compatibility;
 import com.lvonasek.utils.IO;
@@ -40,6 +41,7 @@ import java.io.File;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Set;
 
 public class FileManager extends AbstractActivity implements View.OnClickListener {
@@ -60,6 +62,7 @@ public class FileManager extends AbstractActivity implements View.OnClickListene
   private static boolean sArCoreMessageShown = false;
   // scans this process could not save: not tried again until the user says so
   private static final Set<String> sNotSaved = Collections.synchronizedSet(new HashSet<>());
+  private static boolean sOldScansTried = false;
   private Dialog mNotSaved;
   private final Runnable mUpdate = this::proceed;
   private boolean mArCoreInstallRequested = false;
@@ -145,14 +148,8 @@ public class FileManager extends AbstractActivity implements View.OnClickListene
   protected void onResume()
   {
     super.onResume();
-    //Settings > Import scans finished while the list is shown: show the new models
-    ScanImporter.setOnFinished(() -> {
-      if (mList.getVisibility() == View.VISIBLE) {
-        mAdapter.update();
-        mText.setText(R.string.no_data);
-        mText.setVisibility(mAdapter.getCount() == 0 ? View.VISIBLE : View.GONE);
-      }
-    });
+    //Settings > Import scans finished while the list is shown: show the new models, go on with scans
+    ScanImporter.setOnFinished(this::proceed);
     proceed();
   }
 
@@ -168,14 +165,21 @@ public class FileManager extends AbstractActivity implements View.OnClickListene
       showJob();
       return;
     }
+    if (ScanImporter.isRunning()) { //a job would end it: called again when it is done
+      setupPermissions();
+      return;
+    }
     String text = takeResult(RESULT_TEXT_KEY);
     if (!text.isEmpty())
       Toast.makeText(this, text, Toast.LENGTH_LONG).show();
-    boolean notSaved = false;
+    if (pickUpOldScans())
+      return;
+    List<File> notSaved = new ArrayList<>();
     for (File scan : getStore().unfinished()) {
       if (!sNotSaved.contains(scan.getName()) && finishScan(scan))
         return;
-      notSaved |= sNotSaved.contains(scan.getName());
+      if (sNotSaved.contains(scan.getName()))
+        notSaved.add(scan);
     }
     String saved = takeResult(RESULT_KEY);
     if (new File(saved).exists() && !saved.endsWith(Exporter.EXT_DATASET)) {
@@ -183,9 +187,25 @@ public class FileManager extends AbstractActivity implements View.OnClickListene
       startActivity(new Intent(this, Main.class).putExtra(FILE_KEY, saved));
       return;
     }
-    if (notSaved)
-      showNotSaved();
+    showNotSaved(notSaved);
     setupPermissions();
+  }
+
+  /** Once after an update: what a version without ScanStore left. False if there is nothing. */
+  private boolean pickUpOldScans()
+  {
+    SharedPreferences pref = PreferenceManager.getDefaultSharedPreferences(this);
+    if (!pref.contains("service_running") || sOldScansTried)
+      return false;
+    sOldScansTried = true;
+    Service.process(getString(R.string.saving), this, null, () -> {
+      if (OldScans.pickUp(getStore(), pref.getInt("service_running", 0), pref.getString("service_link", ""),
+              pref.getString("service_attempt_of", ""), pref.getString("service_saving_as", ""),
+              pref.getBoolean("service_keep_dataset", false), isPostProcessLaterOn(this)))
+        pref.edit().remove("service_running").commit();
+    });
+    showJob();
+    return true;
   }
 
   private void showJob()
@@ -218,41 +238,45 @@ public class FileManager extends AbstractActivity implements View.OnClickListene
         return false;
     }
     Service.process(getString(R.string.saving), this, null, () -> {
-      if (!saveScan(this, scan))
+      if (!saveScan(this, scan) && !store.getTodo(scan).equals(ScanStore.PROCESS))
         sNotSaved.add(scan.getName());
     });
     showJob();
     return true;
   }
 
-  /** Scans that could not be saved: the user can free some storage and try again, or delete them. */
-  private void showNotSaved()
+  /** Scans that could not be saved, one after the other: the user can free some storage and try
+   *  again, or delete it. */
+  private void showNotSaved(List<File> scans)
   {
+    if (mNotSaved != null)
+      mNotSaved.dismiss();
+    if (scans.isEmpty())
+      return;
+    File scan = scans.get(0);
+    List<File> others = scans.subList(1, scans.size());
     AlertDialog.Builder dialog = new AlertDialog.Builder(this);
-    dialog.setTitle(R.string.app_name);
+    dialog.setTitle(getStore().getTime(scan));
     dialog.setMessage(R.string.scan_not_saved);
     dialog.setPositiveButton(R.string.try_again, (d, which) -> {
       sNotSaved.clear();
       proceed();
     });
-    dialog.setNeutralButton(R.string.scan_not_saved_delete, (d, which) -> confirmDeleteNotSaved());
-    dialog.setNegativeButton(R.string.later, null);
-    if (mNotSaved != null)
-      mNotSaved.dismiss();
+    dialog.setNeutralButton(R.string.scan_not_saved_delete, (d, which) -> confirmDelete(scan, others));
+    dialog.setNegativeButton(R.string.later, (d, which) -> showNotSaved(others));
     mNotSaved = show(dialog);
   }
 
-  private void confirmDeleteNotSaved()
+  private void confirmDelete(File scan, List<File> others)
   {
     AlertDialog.Builder dialog = new AlertDialog.Builder(this);
-    dialog.setTitle(R.string.scan_not_saved_delete);
+    dialog.setTitle(getString(R.string.scan_not_saved_delete) + ": " + getStore().getTime(scan));
     dialog.setMessage(R.string.continue_question);
-    dialog.setPositiveButton(android.R.string.ok, (d, which) -> new Thread(() -> {
-      for (File scan : getStore().unfinished())
-        if (sNotSaved.contains(scan.getName()))
-          getStore().remove(scan);
-    }).start());
-    dialog.setNegativeButton(android.R.string.cancel, null);
+    dialog.setPositiveButton(android.R.string.ok, (d, which) -> {
+      new Thread(() -> getStore().remove(scan)).start();
+      showNotSaved(others);
+    });
+    dialog.setNegativeButton(android.R.string.cancel, (d, which) -> showNotSaved(others));
     mNotSaved = show(dialog);
   }
 
@@ -325,7 +349,7 @@ public class FileManager extends AbstractActivity implements View.OnClickListene
       //update file structure
       getStore().sweep();
       if (!ScanImporter.isRunning())
-        ScanImport.sweep(new File(getScansPath())); //an import or a save killed half-way
+        ScanImport.sweep(new File(getScansPath())); //an import killed half-way
       Exporter.makeStructure(getScansPath());
 
       //get list of files
@@ -559,6 +583,15 @@ public class FileManager extends AbstractActivity implements View.OnClickListene
 
   private void startScanning()
   {
+    if (ScanImporter.isBusy(this))
+      return;
+    if (PreferenceManager.getDefaultSharedPreferences(this).contains("service_running")) {
+      //a new scan would delete it
+      Toast.makeText(this, R.string.scan_not_saved, Toast.LENGTH_LONG).show();
+      sOldScansTried = false;
+      proceed();
+      return;
+    }
     if (Compatibility.isArCoreSupported(this) && !Compatibility.isArCoreInstalled(this)) {
       // ARCore missing or too old: ask again (or explain why it cannot be installed).
       mArCoreInstallRequested = false;

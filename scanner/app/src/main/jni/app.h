@@ -35,7 +35,7 @@ namespace oc {
         bool Load(std::string filename);
         void Optimize(std::string filename);
         bool Save(std::string filename);
-        void SaveWithTextures(std::string filename);
+        bool SaveWithTextures(std::string filename);
         void SetTextureParams(int detail, int res, int count);
         /** Textures `input` into `output`. False (error reported via Errors) when there is
          *  no textured output; the input model is left as it was. */

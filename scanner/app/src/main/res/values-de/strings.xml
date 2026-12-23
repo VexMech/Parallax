@@ -104,8 +104,8 @@
     </string-array>
     <string name="clearing">Space Clearing</string>
     <string name="clearing_summary">Diese Funktion löscht Daten aus Szenen, die nur vorübergehend sichtbar waren.</string>
-    <string name="live_scan_only">Nur für das Bild während des Scannens, nicht für das gespeicherte Modell.</string>
-    <string name="live_scan_resolution">Für das Bild während des Scannens. Das gespeicherte Modell hat immer 2 cm, oder 1 cm, wenn Sie das hier wählen.</string>
+    <string name="live_scan_only">Nur für das Bild während des Scannens und für Punktwolken, nicht für das gespeicherte Modell.</string>
+    <string name="live_scan_resolution">Für das Bild während des Scannens und für Punktwolken. Das gespeicherte Modell hat immer 2 cm, oder 1 cm, wenn Sie das hier wählen.</string>
 
     <!-- Editor !-->
     <string name="editor_main_colors">Farben</string>

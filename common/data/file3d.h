@@ -17,7 +17,8 @@ public:
     static glm::ivec3 DecodeColor(unsigned int c);
     TYPE GetType() { return type; }
     void ReadModel(int subdivision, std::vector<oc::Mesh>& output);
-    void WriteModel(std::vector<Mesh>& model, bool extra = false);
+    /** False if not everything could be written. */
+    bool WriteModel(std::vector<Mesh>& model, bool extra = false);
 
 private:
     void CleanStr(std::string& str);
@@ -38,6 +39,7 @@ private:
     unsigned int faceCount;
     unsigned int vertexCount;
     FILE* file;
+    bool failed = false;
     std::map<std::string, int> fileToIndex;
     std::map<std::string, glm::vec3> keyToColor;
     std::map<std::string, std::string> keyToFile;

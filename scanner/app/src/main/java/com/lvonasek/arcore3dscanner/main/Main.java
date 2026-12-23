@@ -92,6 +92,7 @@ public class Main extends AbstractActivity implements View.OnClickListener,
   // AR Service connection.
   boolean mInitialised = false;
   boolean mARBinded = false;
+  boolean mNotSaved = false; //the storage was full: the scan is only on the screen
   boolean mIgnoreSaving = false;
   boolean mInitialisedRecBar = false;
   boolean mRestoreViewOnResume = false;
@@ -172,13 +173,13 @@ public class Main extends AbstractActivity implements View.OnClickListener,
       mGPS.start(this, 100);
     }
 
+    if (!getStore().prepareLive()) {
+      showAndroidBugDialog();
+      return;
+    }
+    new Thread(getStore()::sweep).start();
     if (!isFaceModeOn(this)) {
       m3drRunning = true;
-      if (!getStore().prepareLive()) {
-        showAndroidBugDialog();
-        return;
-      }
-      new Thread(getStore()::sweep).start();
       // the live dataset of app versions before step 4 (Documents/Parallax/dataset):
       // those versions deleted it when the next scan started too
       if (getLegacyTempPath().exists() && !getLegacyTempPath().equals(getTempPath()))
@@ -240,13 +241,14 @@ public class Main extends AbstractActivity implements View.OnClickListener,
     int attempt = store.getAttempt(mScan);
     int noise = Integer.parseInt(pref.getString(getString(R.string.pref_noise), "9"));
     double limit = Integer.parseInt(pref.getString(getString(R.string.pref_limit), "4"));
+    boolean clear = pref.getBoolean(getString(R.string.pref_clear), true);
     boolean twoPass = pref.getBoolean(getString(R.string.pref_subset), false);
     boolean poisson = pref.getBoolean(getString(R.string.pref_poisson), false);
     String mode = frames.equals(mScan) ? "" : pref.getString(getString(R.string.pref_mode), "");
     JNI.setDebugFailures(getDebugFailures().getBytes());
     setTextureParams(pref);
     JNI.onARServiceConnected(this, mRes, 0.01, limit, noise, false, false, false, false,
-                             false, -1, true, frames.getAbsolutePath().getBytes());
+                             false, -1, clear, frames.getAbsolutePath().getBytes());
     Service.process(getString(R.string.postprocessing), this, mScan, () -> {
       mGLView.stop();
       finish();
@@ -269,7 +271,8 @@ public class Main extends AbstractActivity implements View.OnClickListener,
         boolean rebuilt = (attempt == 1) && AiDepth.rebuild(this, mesh, Math.min(0.02, Math.abs(mRes)), limit);
         if (!rebuilt && !ScanStore.copyModel(new File(frames, "model.obj"), mesh) && (attempt < 3)) {
           JNI.onUndoButtonClicked(false, false);
-          JNI.save(mesh.getAbsolutePath().getBytes());
+          if (!JNI.save(mesh.getAbsolutePath().getBytes()))
+            IO.deleteRecursive(mesh);
         }
         boolean textured = (attempt < 3) && mesh.exists() &&
                 JNI.texturize(mesh.getAbsolutePath().getBytes(), model.getAbsolutePath().getBytes(), poisson, twoPass);
@@ -483,8 +486,8 @@ public class Main extends AbstractActivity implements View.OnClickListener,
       new Thread(() -> JNI.onUndoPreviewUpdate(10)).start();
     } else if (id == R.id.save_button) {
       if (isFaceModeOn(this)) {
-        save();
-        finish();
+        if (save())
+          finish();
       } else {
         pauseScanning();
         CommonDialogs.confirmDialog(this, R.string.scan_finish, new Runnable() {
@@ -559,8 +562,8 @@ public class Main extends AbstractActivity implements View.OnClickListener,
 
   @Override
   public void onBackPressed() {
-    if (mScan != null)
-      return; //the job is just starting
+    if ((mScan != null) || mEditor.isSaving())
+      return; //the job is just starting, or the app would end
     if (mARBinded && !isFaceModeOn(this)) {
       pauseScanning();
       if (JNI.getScanSize() > 0) {
@@ -597,15 +600,15 @@ public class Main extends AbstractActivity implements View.OnClickListener,
       mGPS.stop();
     }
 
-    //do not do anything if returned from VR, or if the model is made by the service
-    if (mScan != null) {
+    //do not do anything if returned from VR, or if a model is being made or saved
+    if ((mScan != null) || mEditor.isSaving()) {
       return;
     } else if (mIgnoreSaving) {
       mIgnoreSaving = false;
     }
 
     //pause scanning
-    else if (mARBinded && !isFaceModeOn(this)) {
+    else if (mARBinded && (!isFaceModeOn(this) || mNotSaved)) {
       m3drRunning = false;
       JNI.onToggleButtonClicked(m3drRunning);
       mToggleButton.setImageResource(m3drRunning ? R.drawable.ic_pause : R.drawable.ic_record);
@@ -902,34 +905,46 @@ public class Main extends AbstractActivity implements View.OnClickListener,
     if (isFaceModeOn(this)) {
       JNI.onToggleButtonClicked(false);
       File model = new File(store.prepareResult(scan), "model" + Exporter.EXT_OBJ);
-      if (JNI.save(model.getAbsolutePath().getBytes()))
-        store.setModel(scan, model, false);
+      boolean saved;
+      do
+        saved = JNI.save(model.getAbsolutePath().getBytes()) && store.setModel(scan, model, false);
+      while (!saved && ScanStore.freeReserve(scan));
+      if (!saved)
+        return showNotSaved();
       Service.restart();
+      return true;
     }
 
     //from here on the scan is not lost if the app is killed
     boolean later = isPostProcessLaterOn(this);
-    if (!store.mark(scan, later ? ScanStore.DATASET : ScanStore.PROCESS, "0")) {
-      Toast.makeText(this, R.string.scan_not_saved, Toast.LENGTH_LONG).show();
-      return false;
-    }
+    if (!store.mark(scan, later ? ScanStore.DATASET : ScanStore.PROCESS, "0"))
+      return showNotSaved();
     Service.process(getString(R.string.saving), this, null, () -> {
       JNI.onToggleButtonClicked(false);
       mGLView.stop();
       finish();
       File live = new File(scan, "live" + Exporter.EXT_OBJ);
-      if (JNI.save(live.getAbsolutePath().getBytes())) {
+      if (JNI.save(live.getAbsolutePath().getBytes()))
         IO.rename(live, new File(scan, "model" + Exporter.EXT_OBJ)); //complete
-        if (later) {
-          File released = store.release();
-          if (released != null)
-            saveScan(this, released);
-        }
-      } else
-        store.giveUp(scan); //no surface
+      else
+        IO.deleteRecursive(live); //no surface, or the storage is full: it is made from the frames
+      if (!store.hasFrames(scan))
+        store.remove(scan);
+      else if (later) {
+        File released = store.release();
+        if (released != null)
+          saveScan(this, released);
+      }
       Service.restart();
     });
     return true;
+  }
+
+  /** The storage is so full that nothing could be written: the scan is not lost while the app runs. */
+  private boolean showNotSaved() {
+    mNotSaved = true;
+    CommonDialogs.messageDialog(this, R.string.scan_not_saved_open);
+    return false;
   }
 
   private void showAndroidBugDialog() {

@@ -110,8 +110,8 @@
     </string-array>
     <string name="clearing">Space clearing</string>
     <string name="clearing_summary">This feature clears data from scene which were only temporarily visible.</string>
-    <string name="live_scan_only">Only for the picture during the scan, not for the saved model.</string>
-    <string name="live_scan_resolution">For the picture during the scan. The saved model always has 2 cm, or 1 cm if you choose that here.</string>
+    <string name="live_scan_only">Only for the picture during the scan and for point clouds, not for the saved model.</string>
+    <string name="live_scan_resolution">For the picture during the scan and for point clouds. The saved model always has 2 cm, or 1 cm if you choose that here.</string>
 
     <!-- Editor !-->
     <string name="editor_main_colors">Colors</string>
@@ -154,11 +154,12 @@
     <string name="import_scans_result" tools:ignore="MissingTranslation">Scans imported: %1$d. Already there (skipped): %2$d. Not a scan (ignored): %3$d. Failed: %4$d.</string>
     <string name="import_scans_progress" tools:ignore="MissingTranslation">Imported: %1$d. %2$s</string>
     <string name="import_scans_cancelled" tools:ignore="MissingTranslation">Import cancelled. Scans imported before that: %1$d.</string>
-    <string name="import_scans_busy" tools:ignore="MissingTranslation">An import is already running.</string>
+    <string name="import_scans_busy" tools:ignore="MissingTranslation">Something else is still running. Try again when it is done.</string>
     <string name="import_scans_own_folder" tools:ignore="MissingTranslation">This is Parallax\'s own folder. Pick the folder you want to copy scans from.</string>
     <string name="import_scans_failed" tools:ignore="MissingTranslation">No folder picker is available on this phone.</string>
     <string name="import_scans_not_started" tools:ignore="MissingTranslation">The import could not be started.</string>
     <string name="scan_not_saved" tools:ignore="MissingTranslation">A scan could not be saved to Documents/Parallax. Is the storage full? The scan is kept in the app until it is saved.</string>
+    <string name="scan_not_saved_open" tools:ignore="MissingTranslation">The scan could not be saved, because the storage is full. Do not close the app: free some storage, come back and save again.</string>
     <string name="scan_not_saved_delete" tools:ignore="MissingTranslation">Delete the scan</string>
     <string name="try_again" tools:ignore="MissingTranslation">Try again</string>
     <string name="later" tools:ignore="MissingTranslation">Later</string>

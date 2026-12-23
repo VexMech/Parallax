@@ -318,6 +318,8 @@ class FileAdapter extends BaseAdapter
       e.commit();
 
       dialog.dismiss();
+      if (ScanImporter.isBusy(mContext))
+        return;
       if (AbstractActivity.getStore().export(new File(getPath(), key)))
         mContext.proceed();
       else

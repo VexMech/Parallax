@@ -111,7 +111,7 @@ void ExporterFloorplan::Export(std::string output)
         }
     }
     img.SetName("floorplan.png");
-    img.Write(output + img.GetName());
+    bool written = img.Write(output + img.GetName());
 
     Mesh mesh;
     float step = 0.02f;
@@ -145,7 +145,8 @@ void ExporterFloorplan::Export(std::string output)
 
     std::vector<Mesh> model;
     model.push_back(mesh);
-    File3d(output + "floorplan.obj", true).WriteModel(model);
+    if (!File3d(output + "floorplan.obj", true).WriteModel(model) || !written)
+        remove((output + "floorplan.obj").c_str());
 }
 
 void ExporterFloorplan::FillHoles()

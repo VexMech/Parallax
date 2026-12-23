@@ -36,6 +36,7 @@ namespace oc {
         //convert to obj
         std::vector<Mesh> data;
         File3d(after, false).ReadModel(kSubdivisionSize, data);
-        File3d(filename, true).WriteModel(data);
+        if (!File3d(filename, true).WriteModel(data))
+            remove(filename.c_str());
     }
 }

@@ -50,6 +50,14 @@ public final class ScanImporter {
     return RUNNING.get();
   }
 
+  /** Tells the user to wait if an import or a job runs: a job ends with a new process. */
+  static boolean isBusy(Activity activity) {
+    if (!isRunning() && !Service.isRunning())
+      return false;
+    Toast.makeText(activity, R.string.import_scans_busy, Toast.LENGTH_LONG).show();
+    return true;
+  }
+
   public static void setOnFinished(Runnable onFinished) {
     sOnFinished = onFinished;
   }
@@ -62,10 +70,8 @@ public final class ScanImporter {
 
   /** Opens the system folder picker, starting at Documents/3D Live Scanner where it exists. */
   public static void pickFolder(Activity activity) {
-    if (isRunning()) {
-      Toast.makeText(activity, R.string.import_scans_busy, Toast.LENGTH_LONG).show();
+    if (isBusy(activity))
       return;
-    }
     Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
     intent.putExtra(DocumentsContract.EXTRA_INITIAL_URI, DocumentsContract.buildDocumentUri(
             EXTERNAL_STORAGE, "primary:Documents/3D Live Scanner"));
@@ -87,10 +93,9 @@ public final class ScanImporter {
       Toast.makeText(activity, R.string.import_scans_own_folder, Toast.LENGTH_LONG).show();
       return;
     }
-    if (!RUNNING.compareAndSet(false, true)) {
-      Toast.makeText(activity, R.string.import_scans_busy, Toast.LENGTH_LONG).show();
+    if (isBusy(activity))
       return;
-    }
+    RUNNING.set(true);
     //the grant of the picker result ends with this activity: keep it until the import is done
     try {
       activity.getContentResolver().takePersistableUriPermission(tree, Intent.FLAG_GRANT_READ_URI_PERMISSION);

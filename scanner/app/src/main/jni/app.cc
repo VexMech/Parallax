@@ -568,7 +568,8 @@ namespace oc {
                 m.MirrorZ();
                 m.SwapYZ();
             }
-            File3d(path, true).WriteModel(mesh);
+            if (!File3d(path, true).WriteModel(mesh))
+                remove(path.c_str());
         }
         reconstruction.render_mutex_.unlock();
         reconstruction.binder_.Release();
@@ -639,6 +640,7 @@ namespace oc {
         if (reconstruction.dataset) reconstruction.dataset->Flush();
         reconstruction.render_mutex_.lock();
         int count = 0;
+        bool written;
         if (ar && ar->IsFaceMode()) {
             Mesh face;
             {
@@ -650,11 +652,11 @@ namespace oc {
 
             std::string name = filename.substr(0, filename.size() - 4) + "_face.jpg";
             face.image->SetName(name);
-            face.image->Write(name);
+            written = face.image->Write(name);
 
             reconstruction.scene.static_meshes_.clear();
             reconstruction.scene.static_meshes_.push_back(face);
-            File3d(filename, true).WriteModel(reconstruction.scene.static_meshes_);
+            written = File3d(filename, true).WriteModel(reconstruction.scene.static_meshes_) && written;
         } else {
             for (Mesh& m : reconstruction.scene.static_meshes_)
                 m.Destroy();
@@ -667,7 +669,7 @@ namespace oc {
                 m.GenerateFaceNormals();
                 reconstruction.scene.static_meshes_.push_back(m);
             }
-            File3d(filename, true).WriteModel(reconstruction.scene.static_meshes_);
+            written = File3d(filename, true).WriteModel(reconstruction.scene.static_meshes_);
             for (Mesh& m : reconstruction.scene.static_meshes_)
                 count += m.vertices.size();
 
@@ -681,20 +683,21 @@ namespace oc {
                 m.Destroy();
             reconstruction.scene.static_meshes_.clear();
 
-            if (count > 0) {
+            if ((count > 0) && ar) { //not into a dataset that is exported
                 ExporterCSVPoses().Process(reconstruction.dataset, reconstruction.dataset->GetPath() + "/posesOBJ.csv", false);
                 ExporterCSVPoses().Process(reconstruction.dataset, reconstruction.dataset->GetPath() + "/posesPLY.csv", true);
             }
         }
         reconstruction.render_mutex_.unlock();
         reconstruction.binder_.Release();
-        return count != 0;
+        return written && (count != 0);
     }
 
-    void App::SaveWithTextures(std::string filename) {
+    bool App::SaveWithTextures(std::string filename) {
         reconstruction.binder_.Acquire();
         reconstruction.render_mutex_.lock();
         reconstruction.lost = false;
+        bool written = true;
         int index = 0;
         std::vector<std::string> names;
         for (Mesh& m : reconstruction.scene.static_meshes_) {
@@ -708,17 +711,18 @@ namespace oc {
                 bool jpg = m.image->GetExtension().compare("jpg") == 0;
                 if (jpg) m.image->UpsideDown();
                 m.image->SetName(ss.str());
-                m.image->Write(ss.str());
+                written = m.image->Write(ss.str()) && written;
                 if (jpg) m.image->UpsideDown();
             }
         }
         index = 0;
-        File3d(filename, true).WriteModel(reconstruction.scene.static_meshes_);
+        written = File3d(filename, true).WriteModel(reconstruction.scene.static_meshes_) && written;
         for (Mesh& m : reconstruction.scene.static_meshes_)
             if (m.imageOwner)
                 m.image->SetName(names[index++]);
         reconstruction.render_mutex_.unlock();
         reconstruction.binder_.Release();
+        return written;
     }
 
     void App::SetTextureParams(int detail, int res, int count) {
@@ -1132,9 +1136,9 @@ Java_com_lvonasek_arcore3dscanner_main_JNI_save(JNIEnv* env, jclass, jbyteArray 
     return (jboolean)app.Save(jbyteArray2string(env, name));
 }
 
-JNIEXPORT void JNICALL
+JNIEXPORT jboolean JNICALL
 Java_com_lvonasek_arcore3dscanner_main_JNI_saveWithTextures(JNIEnv* env, jclass, jbyteArray name) {
-    app.SaveWithTextures(jbyteArray2string(env, name));
+    return (jboolean)app.SaveWithTextures(jbyteArray2string(env, name));
 }
 
 JNIEXPORT void JNICALL

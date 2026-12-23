@@ -10,6 +10,17 @@ import android.view.WindowManager;
 
 public class CommonDialogs {
 
+    public static void messageDialog(Activity context, int message) {
+        AlertDialog.Builder dialog = new AlertDialog.Builder(context);
+        dialog.setTitle(com.lvonasek.arcore3dscanner.R.string.app_name);
+        dialog.setMessage(message);
+        dialog.setPositiveButton(android.R.string.ok, null);
+        AlertDialog d = dialog.create();
+        d.getWindow().setBackgroundDrawableResource(com.lvonasek.arcore3dscanner.R.drawable.background_dialog);
+        d.setOnDismissListener(dialogInterface -> setImmersive(context.getWindow()));
+        d.show();
+    }
+
     public static void confirmDialog(Activity context, int title, Runnable proceed) {
         AlertDialog.Builder dialog = new AlertDialog.Builder(context);
         dialog.setTitle(title);
