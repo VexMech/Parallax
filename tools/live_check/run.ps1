@@ -42,13 +42,14 @@ try {
   Invoke-Tool $adb @('-s', $Serial, 'push', '-q', "$build\live_check", "$on/") | Out-Null
   $files = Get-ChildItem $Dataset -File | Where-Object { $_.Extension -in '.jpg', '.mat', '.tms', '.pcl', '.txt' }
   if ($Frames) { $files = $files | Where-Object { ($_.BaseName -notmatch '^\d{8}$') -or ([int]$_.BaseName -lt $Frames) } }
-  & "$env:SystemRoot\System32\tar.exe" -cf "$build\in.tar" -C $Dataset ($files | ForEach-Object Name)
+  [IO.File]::WriteAllLines("$build\in.txt", [string[]]$files.Name)   # a long scan has too many files for a command line
+  Invoke-Tool "$env:SystemRoot\System32\tar.exe" @('-cf', "$build\in.tar", '-C', $Dataset, '-T', "$build\in.txt")
   Invoke-Tool $adb @('-s', $Serial, 'push', '-q', "$build\in.tar", "$on/in.tar") | Out-Null
   $limit = if ($Frames) { "sed -i 's/^[0-9]*/$Frames/' $on/in/state.txt;" } else { '' }
   & $adb -s $Serial shell "cd $on && tar -xf in.tar -C in && rm in.tar && $limit chmod 755 live_check && ./live_check in out $Voxel"
   $code = $LASTEXITCODE
 } finally {
   & $adb -s $Serial shell "rm -rf $on"
-  Remove-Item "$build\in.tar" -ErrorAction SilentlyContinue
+  Remove-Item "$build\in.tar", "$build\in.txt" -ErrorAction SilentlyContinue
 }
 exit $code
