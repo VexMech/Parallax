@@ -862,7 +862,7 @@ $classes = "scanner\app\build\intermediates\javac\debug\compileDebugJavaWithJava
 2026-12-23: 1906 runs, 0 failures (about 2 minutes). To see that it can fail, four mistakes were put into a copy of `ScanStore` one at a time
 (copying straight to the real name, deleting the marker before the copy, forgetting a copy that was already done, not keeping the dataset): 182 to 338 failures each.
 
-**The same in the app**, in an emulator (Android 12, no ARCore, so also the test that processing works without it), debug build, 2026-12-23. A "live scan"
+**The same in the app**, in an emulator (Android 12, no ARCore, so also the test that processing works without it; debug build with one addition: a graphics context for texturing, which the emulator needs and the phone does not), 2026-12-23. A "live scan"
 is a copy of a scan put where a finished one is, with its marker. After every row the result was complete, there once, and nothing was left in the app:
 
 | case | result |
