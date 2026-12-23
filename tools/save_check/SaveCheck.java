@@ -229,9 +229,11 @@ public class SaveCheck {
         if (found[0] || !found[1]) error = "not saved as a dataset";
       } else if (!(good && !found[1]) && !found[1])
         error = "a simpler model without the scan";
+      if (!export && live.exists()) error = "the scan is still in the live folder";
+    }
+    if (error.isEmpty()) {
       for (File f : root.listFiles()) if (!f.equals(live)) error = "left in the app: " + f.getName();
       for (File f : documents.listFiles()) if (f.getName().startsWith(".")) error = "left in Documents: " + f.getName();
-      if (!export && live.exists()) error = "the scan is still in the live folder";
     }
     runs++;
     if (!error.isEmpty()) {

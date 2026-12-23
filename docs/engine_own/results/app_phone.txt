@@ -1,0 +1,73 @@
+Models saved by the app on the phone (Galaxy S20 FE, release builds, 2026-12-22), measured on the PC.
+base = the app before (012eb63, Tango3DR model), next = our engine; off/on = AI depth. Table: docs/TESTING.md.
+
+1. Shape, against base. miss/new: surface only one of them has (> 5 cm); pcs: loose pieces; open: share of open edges;
+   err: median distance to the depth of every 8th frame; relief: agreement of small shapes with it (holdout.cc);
+   rms:holes: roughness in mm and % of holes of up to six flat areas (metrics.py).
+2. Texture (tools/engine_eval/texture_detail.py), the line per .obj: base first, next second.
+
+desk off base |   10614    6.1 m2 miss 0.00 new 0.00 pcs   1 open 5.1% | err 12.7 mm relief 0.621 | rms:holes 15.0:13 13.6:27 9.2:0 7.2:0 13.7:39 16.9:3
+desk off next |   49925    6.9 m2 miss 0.09 new 0.45 pcs   5 open 5.4% | err 10.8 mm relief 0.752 | rms:holes 14.7:23 13.1:25 9.0:0 6.8:0 14.5:38 19.2:0
+  texture 20261222_223042.obj  gain 0.68 corr 0.30 texel 1.02 mm grey 1.7% | 10644 triangles, 6.1 m2, 7 MB
+  texture 20261222_223123.obj  gain 0.69 corr 0.31 texel 1.06 mm grey 1.4% | 50343 triangles, 6.9 m2, 7 MB
+wall off base |   35628   20.9 m2 miss 0.00 new 0.00 pcs   3 open 5.0% | err 17.3 mm relief 0.486 | rms:holes 12.7:3 17.6:2 12.2:0 12.7:8 11.4:11 11.7:4
+wall off next |  151959   21.9 m2 miss 0.49 new 0.84 pcs  12 open 4.3% | err 15.9 mm relief 0.630 | rms:holes 13.9:3 14.6:1 9.6:0 12.4:9 12.0:10 14.1:10
+  texture 20261222_223223.obj  gain 0.68 corr 0.42 texel 1.55 mm grey 1.7% | 35783 triangles, 20.9 m2, 11 MB
+  texture 20261222_223324.obj  gain 0.72 corr 0.39 texel 1.56 mm grey 1.6% | 152966 triangles, 21.9 m2, 12 MB
+room off base |   43587   23.9 m2 miss 0.00 new 0.00 pcs   4 open 4.9% | err 19.5 mm relief 0.538 | rms:holes 14.9:3 19.1:9 15.1:16 21.1:12 17.8:23 16.5:2
+room off next |  199163   26.7 m2 miss 0.79 new 1.62 pcs  12 open 4.6% | err 18.1 mm relief 0.635 | rms:holes 19.4:2 20.6:15 15.5:14 21.3:14 17.4:32 17.0:2
+  texture 20261222_224514.obj  gain 0.52 corr 0.32 texel 1.74 mm grey 1.6% | 43765 triangles, 23.9 m2, 9 MB
+  texture 20261222_224657.obj  gain 0.53 corr 0.30 texel 1.85 mm grey 1.5% | 200862 triangles, 26.7 m2, 9 MB
+
+desk on base |   12488    7.1 m2 miss 0.00 new 0.00 pcs   4 open 6.7% | err 12.8 mm relief 0.602 | rms:holes 14.1:16 7.6:0 12.5:15 14.4:32 7.1:0 11.5:8
+desk on next |   66098    9.1 m2 miss 0.20 new 1.26 pcs  12 open 6.3% | err 10.8 mm relief 0.747 | rms:holes 16.3:28 11.8:0 12.6:13 17.8:29 7.1:0 13.4:15
+  texture 20261222_224810.obj  gain 0.68 corr 0.29 texel 0.97 mm grey 1.7% | 12531 triangles, 7.1 m2, 7 MB
+  texture 20261222_224905.obj  gain 0.70 corr 0.30 texel 1.07 mm grey 1.2% | 66556 triangles, 9.1 m2, 8 MB
+wall on base |   41137   24.0 m2 miss 0.00 new 0.00 pcs   3 open 5.3% | err 17.4 mm relief 0.422 | rms:holes 11.8:9 13.7:7 17.4:3 15.7:4 10.5:4 6.9:0
+wall on next |  204612   29.0 m2 miss 0.67 new 3.51 pcs  23 open 4.8% | err 16.1 mm relief 0.613 | rms:holes 13.8:9 15.3:6 17.4:3 14.6:2 9.4:4 8.0:0
+  texture 20261222_225043.obj  gain 0.68 corr 0.42 texel 1.71 mm grey 1.7% | 41269 triangles, 24.0 m2, 11 MB
+  texture 20261222_225210.obj  gain 0.71 corr 0.41 texel 1.84 mm grey 1.7% | 206102 triangles, 29.0 m2, 11 MB
+room on base |   56817   31.1 m2 miss 0.00 new 0.00 pcs   9 open 6.5% | err 20.2 mm relief 0.518 | rms:holes 13.7:7 14.6:16 18.1:4 20.6:28 20.1:9 12.2:0
+room on next |  319776   42.5 m2 miss 1.21 new 7.84 pcs  43 open 5.3% | err 18.1 mm relief 0.628 | rms:holes 19.7:5 16.0:14 20.2:4 22.0:28 21.8:8 14.3:0
+  texture 20261222_225511.obj  gain 0.50 corr 0.31 texel 1.94 mm grey 1.5% | 57074 triangles, 31.1 m2, 9 MB
+  texture 20261222_225747.obj  gain 0.54 corr 0.24 texel 2.27 mm grey 1.3% | 322644 triangles, 42.5 m2, 9 MB
+
+3. Open edges (tools/engine_eval/holes.py)
+
+base_desk_off: 10640 triangles, open edges 27.3 m; < 3 cm: 13 holes, 0.4 m, < 5 cm: 20 holes, 1.1 m, < 8 cm: 27 holes, 2.0 m, < 12 cm: 37 holes, 4.1 m
+base_desk_on: 12519 triangles, open edges 43.7 m; < 3 cm: 6 holes, 0.2 m, < 5 cm: 14 holes, 0.9 m, < 8 cm: 19 holes, 1.5 m, < 12 cm: 26 holes, 2.9 m
+base_wall_off: 35746 triangles, open edges 87.7 m; < 3 cm: 31 holes, 1.0 m, < 5 cm: 52 holes, 2.9 m, < 8 cm: 70 holes, 5.5 m, < 12 cm: 85 holes, 9.0 m
+base_wall_on: 41244 triangles, open edges 108.7 m; < 3 cm: 23 holes, 0.9 m, < 5 cm: 42 holes, 2.6 m, < 8 cm: 56 holes, 4.7 m, < 12 cm: 75 holes, 9.2 m
+base_room_off: 43721 triangles, open edges 105.6 m; < 3 cm: 46 holes, 1.4 m, < 5 cm: 72 holes, 3.6 m, < 8 cm: 93 holes, 6.6 m, < 12 cm: 110 holes, 10.4 m
+base_room_on: 57029 triangles, open edges 184.7 m; < 3 cm: 52 holes, 1.7 m, < 5 cm: 105 holes, 6.3 m, < 8 cm: 140 holes, 11.4 m, < 12 cm: 168 holes, 17.9 m
+next_desk_off: 50255 triangles, open edges 66.2 m; < 3 cm: 39 holes, 1.3 m, < 5 cm: 66 holes, 3.9 m, < 8 cm: 113 holes, 11.3 m, < 12 cm: 122 holes, 13.6 m
+next_desk_on: 66465 triangles, open edges 101.2 m; < 3 cm: 69 holes, 2.4 m, < 5 cm: 103 holes, 5.5 m, < 8 cm: 143 holes, 11.8 m, < 12 cm: 163 holes, 16.6 m
+next_wall_off: 152781 triangles, open edges 160.0 m; < 3 cm: 80 holes, 3.0 m, < 5 cm: 135 holes, 8.5 m, < 8 cm: 208 holes, 20.4 m, < 12 cm: 228 holes, 26.4 m
+next_wall_on: 205809 triangles, open edges 238.2 m; < 3 cm: 159 holes, 5.7 m, < 5 cm: 245 holes, 14.0 m, < 8 cm: 341 holes, 29.0 m, < 12 cm: 384 holes, 40.7 m
+next_room_off: 200553 triangles, open edges 218.5 m; < 3 cm: 175 holes, 6.2 m, < 5 cm: 255 holes, 13.8 m, < 8 cm: 358 holes, 29.9 m, < 12 cm: 405 holes, 42.9 m
+next_room_on: 322095 triangles, open edges 413.3 m; < 3 cm: 276 holes, 9.5 m, < 5 cm: 425 holes, 23.5 m, < 8 cm: 574 holes, 46.5 m, < 12 cm: 654 holes, 69.2 m
+
+4. What closing the holes would add (phone models without AI depth, a fan per hole; 'old model' = base, within 1.5 cm)
+
+desk <3 cm: 39 holes, 23 cm2 = 0.03% of the surface, 38% of it where the old model has surface, open edges 66 -> 65 m
+desk <5 cm: 66 holes, 162 cm2 = 0.23% of the surface, 60% of it where the old model has surface, open edges 66 -> 62 m
+desk <8 cm: 113 holes, 788 cm2 = 1.14% of the surface, 74% of it where the old model has surface, open edges 66 -> 55 m
+wall <3 cm: 80 holes, 65 cm2 = 0.03% of the surface, 34% of it where the old model has surface, open edges 160 -> 157 m
+wall <5 cm: 135 holes, 380 cm2 = 0.17% of the surface, 54% of it where the old model has surface, open edges 160 -> 152 m
+wall <8 cm: 208 holes, 1385 cm2 = 0.63% of the surface, 66% of it where the old model has surface, open edges 160 -> 140 m
+room <3 cm: 175 holes, 132 cm2 = 0.05% of the surface, 36% of it where the old model has surface, open edges 218 -> 212 m
+room <5 cm: 255 holes, 544 cm2 = 0.20% of the surface, 40% of it where the old model has surface, open edges 218 -> 205 m
+room <8 cm: 358 holes, 1849 cm2 = 0.69% of the surface, 51% of it where the old model has surface, open edges 218 -> 189 m
+
+5. Editor, Select object: a touch on 60 random places of each model (m2 selected)
+
+                       quartile  median  quartile  largest   more than half of the model
+desk, base, before        3.68     3.70     4.59     4.82     93 %
+desk, next, before        5.21     5.24     5.55     5.68     77 %
+desk, next, now           0.04     0.66     3.29     3.38      0 %
+wall, base, before        2.56     4.80     5.59    10.48      3 %
+wall, next, before        6.78     6.83    17.67    17.71     47 %
+wall, next, now           0.25     2.46     4.35     4.45      0 %
+room, base, before       15.07    17.34    17.45    18.05     82 %
+room, next, before       21.63    21.66    21.78    21.92     92 %
+room, next, now           0.26     3.47     8.24    14.19      7 %

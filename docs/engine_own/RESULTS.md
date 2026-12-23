@@ -66,7 +66,8 @@ The same with AI depth (other areas, chosen on the Tango3DR models with AI depth
 | **room, now** | 19.7 | 16.0 | 20.2 | 22.0 | 21.8 | 14.3 |
 
 **Where it is still not as good as before:** 10 of the 18 flat areas are rougher, mostly by 0.2 to 2.4 mm, one in the room by 4.5 mm
-(the other 8 are smoother). With AI depth it is 14 of 18, by up to 6 mm. There are more loose pieces, and thin things are still too thick (see "Tried and dropped"). The two steps
+(the other 8 are smoother). With AI depth it is 14 of 18, by up to 6 mm. There are more loose pieces, **the open edges are about twice as long** (desk 27 → 66 m, wall 88 → 160 m, room 106 → 218 m; the shares above
+hide that, because there are 4 to 5 times more triangles), and thin things are still too thick (see "Tried and dropped"). The two steps
 raise the typical error by 0.1 to 0.3 mm compared with one pass; they were kept for the finer shape, the smoother walls and
 the fewer loose pieces.
 
@@ -76,9 +77,16 @@ From the phone, textured by the app, before (left) and now:
 ![Wall, app](app_wall.png)
 ![Room, app](app_room.png)
 
-Tried for this and dropped: smoothing the mesh (fine shape got worse), closing small holes (no measurable gain), a higher weight cap,
+Tried for this and dropped: smoothing the mesh (fine shape got worse), closing small holes (see below), a higher weight cap,
 3 or 4 cm voxels (a little smoother, but larger error and less fine shape on all three scans). For the AI depth: a lower weight, aligning it
 to the model too, using it only where the model has nothing; each made some areas smoother and others rougher.
+
+**Closing small holes** was tried again because of the longer open edges. It doesn't help: holes under 5 cm across are only 6 % of the open edges and 0.2 % of the surface
+(room: 255 holes, 0.05 m²). Under 8 cm it is 13 to 17 % and 0.6 to 1.1 %. And only 40 to 60 % of what would close the holes under 5 cm lies where Tango3DR
+has surface at all, so the rest would be invented. The long edges are the ragged borders of what was scanned.
+
+Raw numbers of the app's models: [`results/app_phone.txt`](results/app_phone.txt). Texture detail:
+[`texture_detail.py`](../../tools/engine_eval/texture_detail.py), holes and open edges: [`holes.py`](../../tools/engine_eval/holes.py).
 
 ## What was compared
 

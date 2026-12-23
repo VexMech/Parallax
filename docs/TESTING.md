@@ -145,18 +145,18 @@ not committed.
 Where files are: the **live dataset** (per-frame `.jpg/.mat/.tms/.pcl/.bin`, `state.txt`, the model
 written at save) is in app-specific storage, `/sdcard/Android/data/io.github.zoryc.parallax/files/dataset`
 (readable with `adb pull`, deleted on uninstall). Finished models still go to
-`/sdcard/Documents/Parallax/<name>.obj/` (moved there with `IO.move`, copy + delete across
-mounts), and "post-process later" datasets to `Documents/Parallax/<name>.dataset/` (before the rename: `Documents/3D Live Scanner`). The old
+`/sdcard/Documents/Parallax/<name>.obj/` (see "Saving a scan" below), and "post-process later" datasets to `Documents/Parallax/<name>.dataset/` (before the rename: `Documents/3D Live Scanner`). The old
 `Documents/<folder>/dataset` is hidden in the list and deleted when the next scan starts (if this
 install can delete it; one created by another install cannot be, and stays hidden).
 
 Forced failures for recovery tests (**debug builds only**, read once per process):
 
 ```powershell
+& $adb -s <serial> shell setprop debug.scanner.fail rebuild     # our engine fails -> Tango3DR model + .dataset
 & $adb -s <serial> shell setprop debug.scanner.fail texturize   # texturing fails -> untextured model + .dataset
-& $adb -s <serial> shell setprop debug.scanner.fail move        # moves into Documents fail -> scan kept, saved at next start
 & $adb -s <serial> shell setprop debug.scanner.fail documents   # Documents "not writable" -> storage dialog before a scan
-& $adb -s <serial> shell setprop debug.scanner.fail killexport  # the app kills itself after half of the model's files are moved (clear it, restart: the save resumes)
+& $adb -s <serial> shell setprop debug.scanner.fail kill12      # the app kills itself before the 12th change of a file while saving
+& $adb -s <serial> shell setprop debug.scanner.fail full12      # "storage full" from the 12th change on
 & $adb -s <serial> shell setprop debug.scanner.fail "''"        # off
 ```
 
@@ -663,18 +663,23 @@ by default**) rebuilds a saved scan from its dataset with Depth Anything V2 Smal
 ARCore's depth, then textures it as usual. Live scanning is unchanged; with the switch off nothing of
 it runs (no ML library is loaded). Models, conversion, benchmarks and licences: `tools/ml/README.md`.
 
-How it works (`common/ml/ai_rebuild.cc`, called from `Main` before texturing through
-`ml/AiDepth.enhance`): for every dataset frame, the model runs on `<n>.jpg` (518 × 294, LiteRT GPU,
-FP16); its relative inverse depth is fitted (Huber IRLS, inverse depth) to the frame's confident
-ARCore points (`<n>.pcl`, weight ≥ 128/255) and those of 2 frames on each side; a poor fit (< 300
-samples, < 50 % within 5 %, or median error > 6 %) gives the frame no AI depth; a local correction
-(median ARCore/AI ratio per 135 px cell) follows; AI points are added on the 90 × 160 raw-depth grid
-only in cells without confident ARCore depth (dilated by one cell), within 20 cells of ARCore depth,
-0.3–4 m, inside the fitted depth range, not at depth edges, with Tango3DR weight 0.3 (ARCore 0.5–1);
-all frames are fused into a fresh Tango3DR context (like `Reconstruction::Undo`, which is untouched).
-The ARCore-only model stays the input; if the AI step fails or Back is pressed during it, the
-ARCore-only model is textured. Logcat: `adb logcat -s 3DScanAI` (per frame: inference ms, fit
-scale/shift, samples/inliers, median error, AI points and why cells were skipped).
+How it works now (`common/postproc/rebuild.cc`, called through `ml/AiDepth.rebuild`): the model after a scan is always made by
+our own engine in two passes. The first pass fuses ARCore's depth only. With AI depth on, the second pass adds the AI's points
+(`common/ml/ai_points.cc`) to every frame:
+
+- The model runs on `<n>.jpg` (518 × 294, LiteRT GPU, FP16). It gives relative depth, which is fitted to the frame's confident
+  ARCore points (`<n>.pcl`) and those of 2 frames on each side.
+- A poor fit (under 300 samples, under 50 % within 5 %, or a median error over 6 %) gives the frame no AI depth.
+- A local correction follows (median ARCore/AI ratio per 135 px cell).
+- AI points are used only where ARCore has no confident depth (with one cell of margin), within 20 cells of ARCore depth, 0.3 to
+  4 m away, inside the fitted depth range and not at depth edges. They count 0.3 (ARCore 0.5 to 1).
+
+If the AI fails, or Back or Cancel is pressed during it, the model is made without it. After the AI part, Back does not skip anything
+any more and "AI depth" disappears from the screen. Logcat: `adb logcat -s 3DScanAI` (per frame: inference ms, fit, samples, error,
+AI points and why cells were left out); totals: `Rebuild: AI depth ...`.
+
+**The tests in this section were made on 2026-12-06 with the first version**, which fused the AI's points with Tango3DR. Speed, model file and
+download are still the same; shapes and times now: "Our own engine makes the model after a scan" below.
 
 Model file: downloaded from the GitHub release (`ModelInfo.RELEASE_URL`,
 `https://github.com/Zoryc/Parallax/releases/download/models-v1/`; SHA-256 checked) into `getFilesDir()/ml/`, or placed by hand:
@@ -733,8 +738,6 @@ tap the `.dataset` in the file list → "Export as 3D model", once with the swit
   its Back and Cancel now stop only the AI step. Phone test: Back at frame 10 of 135 → "AI depth
   skipped" toast, `3DScanAI: AI depth rebuild: cancelled at frame 10`, then the ARCore-only model was
   textured and saved as usual (`logcat_back_skip.txt`).
-- The intermediate `model_ai.obj`/`.mtl` and `model_ai.tmp.mtl` are deleted after texturing
-  (checked on the phone: only `model.obj`/`.mtl` remain in the `.dataset` folder).
 - No crash or ANR in any of these runs.
 
 Found while testing (storage, step 4's area): `Documents/3D Live Scanner/dataset/` contained
@@ -820,17 +823,66 @@ After a scan is saved, and for "Export as 3D model", `common/postproc/rebuild.cc
 Tango3DR fusion, `common/ml/ai_rebuild.cc`, is gone). Shape numbers: [engine_own/RESULTS.md](engine_own/RESULTS.md).
 Logcat: `Rebuild: ... frames, ... triangles, ... s`.
 
-**If something goes wrong** the scan is still saved. `Main.bindAR` counts the attempts (`Service.startAttempt`):
+**If something goes wrong** the scan is still saved, and nothing is made worse silently: when the model is not the best one, the scan is kept
+as a dataset too and a line says so. Each try is counted before it starts (`ScanStore.startAttempt`):
 
 | what happens | what is saved |
 |---|---|
-| the rebuild fails | the Tango3DR model, textured (as before) |
-| the app is killed while rebuilding or texturing (out of memory) | it goes on by itself: the Tango3DR model, textured |
-| killed a second time | the model without textures; a live scan also keeps its dataset |
-| texturing fails | the model without textures; a live scan also keeps its dataset |
+| the rebuild fails, or the app is killed once while rebuilding or texturing (out of memory) | the Tango3DR model, textured, and the scan as a dataset |
+| texturing fails, or killed a second time | the model without textures, and the dataset |
+| killed a third time, or no model can be made | the dataset |
+| Cancel | the dataset |
 
-To force them in a debug build: `setprop debug.scanner.fail rebuild` or `texturize`, or
-`am force-stop io.github.zoryc.parallax` while it works, then start the app again (`run-as ... kill` has no effect on the S20 FE).
+For "Export as 3D model" the dataset is in Documents already and stays there, whatever happens.
+
+#### Saving a scan
+
+There is one place that saves or deletes scans, [`main/ScanStore.java`](../scanner/app/src/main/java/com/lvonasek/arcore3dscanner/main/ScanStore.java),
+and one rule: **a scan stays in app storage until its result is complete in Documents.**
+
+- Every unfinished scan has its own folder `files/unsaved_<date>_<time>` with one small file `.unsaved`, which says what is left to do: make the
+  model, save the model, or save the dataset. An exported dataset has such a folder too, only for the results.
+- A result is copied into a hidden folder in Documents and gets its real name when all files are there. So what is in the list is complete.
+- Only then is the scan deleted from app storage.
+- When the app starts, it goes on with every unfinished scan. If one can't be saved (storage full), it asks: try again, delete, or later.
+- Only one job runs at a time; leaving the app and coming back shows the running one.
+
+**Automatic test:** [`tools/save_check/SaveCheck.java`](../tools/save_check/SaveCheck.java) runs the real `ScanStore` and `IO` on the PC. It "kills" the app before
+every single change of a file, in seven flows (model, simpler model, not processed, Cancel, face scan, export, export with a simpler model), starts it again and
+checks that the scan is in Documents, complete, exactly once, and that nothing is left behind. The same with a storage that is full from
+that step on, and 100 times per flow with two interruptions in a row. After a debug build:
+
+```powershell
+$jdk = "C:\Program Files\Android\Android Studio\jbr\bin"
+$classes = "scanner\app\build\intermediates\javac\debug\compileDebugJavaWithJavac\classes"
+& "$jdk\javac.exe" -d build\save_check -cp $classes tools\save_check\SaveCheck.java tools\save_check\android\util\Log.java
+& "$jdk\java.exe" -cp "build\save_check;$classes;$env:LOCALAPPDATA\Android\Sdk\platforms\android-35\android.jar" SaveCheck
+```
+
+2026-12-23: 1906 runs, 0 failures (about 2 minutes). To see that it can fail, four mistakes were put into a copy of `ScanStore` one at a time
+(copying straight to the real name, deleting the marker before the copy, forgetting a copy that was already done, not keeping the dataset): 182 to 338 failures each.
+
+**The same in the app**, in an emulator (Android 12, no ARCore, so also the test that processing works without it), debug build, 2026-12-23. A "live scan"
+is a copy of a scan put where a finished one is, with its marker. After every row the result was complete, there once, and nothing was left in the app:
+
+| case | result |
+|---|---|
+| live scan; export; old dataset | textured model |
+| rebuild fails | live scan: Tango3DR model and dataset |
+| texturing fails | model without textures; live scan: and dataset |
+| killed once, twice or three times while rebuilding or texturing | went on by itself, see the table above; an export killed three times gives no model, its dataset stays |
+| killed 3 times before there is any model | dataset |
+| Cancel | live scan: dataset; export: nothing new |
+| killed at 13 different changes of a file while saving | went on by itself |
+| export killed at change 1 to 3 (not started yet) / 4 to 9 | nothing new, nothing left / model |
+| Home and back while working, and during the copy of a 271-file dataset | one job, one result, all files the same as the scan |
+| last frame cut off | model from the other data |
+| dataset of an interrupted export is gone | the list opens, nothing left |
+| storage really full | the scan stays in the app and the app asks; "Later" opens the list, "Try again" with free space saved the model, "Delete the scan" asks once more |
+| editor: select object, delete it, select three more times, save | each time only the part around the tap; saved with its textures |
+
+"Killed" is `am force-stop` or the app stopping itself (`debug.scanner.fail kill<N>`), not a real lack of memory. **Not done yet with this version: the same on the
+phone, and a scan with the phone in the hand.** An app killed *during* the live scan, before Save, still loses the scan, as before.
 
 **Textures with 4 to 5 times more triangles.** Same texture settings, same Tango3DR texturing, both meshes made from the same frames:
 
@@ -843,31 +895,34 @@ To force them in a debug build: `setprop debug.scanner.fail rebuild` or `texturi
 | room, our 4 cm mesh | 42,788 | 0.52 | 1.64 mm | 1128 MB | 189 s |
 | room, our 2 cm mesh | 200,862 | 0.55 | 1.86 mm | 1139 MB | 202 s |
 
-"Detail kept" compares the texture's fine contrast (over 3 mm) with the photo that sees the spot best; 1 would be all of it. So the
-textures are as sharp as before and the mesh is not simplified. Texels are a little larger because our models cover more surface.
+"Detail kept" compares the texture's fine contrast (over 3 mm) with the photo that sees the spot best; 1 would be all of it. It says
+nothing about whether that contrast is in the right place, and the match with the photos did not improve ([raw numbers](engine_own/results/app_phone.txt), "corr"). So texture sharpness is **unchanged**. The mesh is not simplified. Texels are a little larger because our models cover more surface.
 Times and memory are from an emulator that translates ARM code, so only the comparison counts, not the times themselves.
 
 **On the phone** (Galaxy S20 FE, Android 13, release builds, 2026-12-22). The app from before (012eb63) and the new one, each with its
 own application ID and folder, "Export as 3D model" on the same datasets. Time: until the model is saved. Memory: highest PSS.
 Error: median distance to the measured depth of every 8th frame (all frames were used for the model). Detail: as above.
 
-| | triangles | time | peak memory | error | texture detail | loose pieces | open edges |
-|---|---:|---:|---:|---:|---:|---:|---:|
-| desk, before | 10,644 | 22 s | 910 MB | 12.7 mm | 0.68 | 1 | 5.1 % |
-| **desk, now** | 50,343 | 22 s | 900 MB | 10.8 mm | 0.69 | 5 | 5.4 % |
-| wall, before | 35,783 | 41 s | 1154 MB | 17.3 mm | 0.68 | 3 | 5.0 % |
-| **wall, now** | 152,966 | 42 s | 1303 MB | 15.9 mm | 0.72 | 12 | 4.3 % |
-| room, before | 43,765 | 80 s | 1100 MB | 19.5 mm | 0.52 | 4 | 4.9 % |
-| **room, now** | 200,862 | 85 s | 1200 MB | 18.1 mm | 0.53 | 12 | 4.6 % |
-| desk with AI depth, before | 12,531 | 43 s | 1047 MB | 12.8 mm | 0.68 | 4 | 6.7 % |
-| **desk with AI depth, now** | 66,556 | 36 s | 1102 MB | 10.8 mm | 0.70 | 12 | 6.3 % |
-| wall with AI depth, before | 41,269 | 79 s | 1134 MB | 17.4 mm | 0.68 | 3 | 5.3 % |
-| **wall with AI depth, now** | 206,102 | 68 s | 1296 MB | 16.1 mm | 0.71 | 23 | 4.8 % |
-| room with AI depth, before | 57,074 | 162 s | 1148 MB | 20.2 mm | 0.50 | 9 | 6.5 % |
-| **room with AI depth, now** | 322,644 | 136 s | 1280 MB | 18.1 mm | 0.54 | 43 | 5.3 % |
+| | triangles | time | peak memory | error | texture detail | loose pieces | open edges, share | open edges, length |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| desk, before | 10,644 | 22 s | 910 MB | 12.7 mm | 0.68 | 1 | 5.1 % | 27 m |
+| **desk, now** | 50,343 | 22 s | 900 MB | 10.8 mm | 0.69 | 5 | 5.4 % | 66 m |
+| wall, before | 35,783 | 41 s | 1154 MB | 17.3 mm | 0.68 | 3 | 5.0 % | 88 m |
+| **wall, now** | 152,966 | 42 s | 1303 MB | 15.9 mm | 0.72 | 12 | 4.3 % | 160 m |
+| room, before | 43,765 | 80 s | 1100 MB | 19.5 mm | 0.52 | 4 | 4.9 % | 106 m |
+| **room, now** | 200,862 | 85 s | 1200 MB | 18.1 mm | 0.53 | 12 | 4.6 % | 218 m |
+| desk with AI depth, before | 12,531 | 43 s | 1047 MB | 12.8 mm | 0.68 | 4 | 6.7 % | 44 m |
+| **desk with AI depth, now** | 66,556 | 36 s | 1102 MB | 10.8 mm | 0.70 | 12 | 6.3 % | 101 m |
+| wall with AI depth, before | 41,269 | 79 s | 1134 MB | 17.4 mm | 0.68 | 3 | 5.3 % | 109 m |
+| **wall with AI depth, now** | 206,102 | 68 s | 1296 MB | 16.1 mm | 0.71 | 23 | 4.8 % | 238 m |
+| room with AI depth, before | 57,074 | 162 s | 1148 MB | 20.2 mm | 0.50 | 9 | 6.5 % | 185 m |
+| **room with AI depth, now** | 322,644 | 136 s | 1280 MB | 18.1 mm | 0.54 | 43 | 5.3 % | 413 m |
 
-Better: the error, texture detail, time with AI depth. Not better: more loose pieces, and many flat areas are a little rougher, more so with AI depth
+Better: the error and the time with AI depth. Unchanged: texture sharpness. Worse: **the open edges are about twice as long** (their share only fell
+because there are 4 to 5 times more triangles), there are more loose pieces, and many flat areas are a little rougher, more so with AI depth
 ([numbers](engine_own/RESULTS.md)). Pictures, before on the left: [desk](engine_own/app_desk.png), [wall](engine_own/app_wall.png), [room](engine_own/app_room.png).
+
+The two tables below are from 2026-12-22, before saving was rewritten. What is different now: a live scan is kept as a dataset with *every* simpler model.
 
 | case on the phone | result |
 |---|---|

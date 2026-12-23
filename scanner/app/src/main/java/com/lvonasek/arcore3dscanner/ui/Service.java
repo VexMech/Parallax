@@ -51,7 +51,6 @@ public class Service extends android.app.Service
     AbstractActivity.getDebugFailures();
     service = this;
     message = "";
-
   }
 
   @Override

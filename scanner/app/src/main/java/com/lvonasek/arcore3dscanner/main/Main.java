@@ -245,11 +245,8 @@ public class Main extends AbstractActivity implements View.OnClickListener,
     String mode = frames.equals(mScan) ? "" : pref.getString(getString(R.string.pref_mode), "");
     JNI.setDebugFailures(getDebugFailures().getBytes());
     setTextureParams(pref);
-    if (!JNI.onARServiceConnected(this, mRes, 0.01, limit, noise, false, false, false, false,
-                                  false, -1, true, frames.getAbsolutePath().getBytes())) {
-      giveUp();
-      return;
-    }
+    JNI.onARServiceConnected(this, mRes, 0.01, limit, noise, false, false, false, false,
+                             false, -1, true, frames.getAbsolutePath().getBytes());
     Service.process(getString(R.string.postprocessing), this, mScan, () -> {
       mGLView.stop();
       finish();
@@ -282,18 +279,14 @@ public class Main extends AbstractActivity implements View.OnClickListener,
       }
       if (!complete)
         Log.e(TAG, "Not everything worked (attempt " + attempt + "): saving " + model.getName());
-      if (!model.exists())
-        giveUp();
-      if (store.setModel(mScan, model, !complete))
+      if (!model.exists()) {
+        setResult(this, null, getString(R.string.processing_failed));
+        store.giveUp(mScan);
+      } else if (store.setModel(mScan, model, !complete)) {
         saveScan(this, mScan);
+      }
       Service.restart();
     });
-  }
-
-  private void giveUp() {
-    setResult(this, null, getString(R.string.processing_failed));
-    getStore().giveUp(mScan);
-    Service.restart();
   }
 
   @Override

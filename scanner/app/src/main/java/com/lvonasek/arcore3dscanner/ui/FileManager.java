@@ -192,6 +192,7 @@ public class FileManager extends AbstractActivity implements View.OnClickListene
   {
     mAdd.setVisibility(View.GONE);
     mList.setVisibility(View.GONE);
+    mOptions.setVisibility(View.GONE);
     File scan = Service.getCancellable();
     boolean cancellable = (scan != null) && getStore().getTodo(scan).equals(ScanStore.PROCESS);
     mCancel.setVisibility(cancellable ? View.VISIBLE : View.GONE);
@@ -234,18 +235,33 @@ public class FileManager extends AbstractActivity implements View.OnClickListene
       sNotSaved.clear();
       proceed();
     });
-    dialog.setNeutralButton(R.string.scan_not_saved_delete, (d, which) ->
-            CommonDialogs.confirmDialog(this, R.string.scan_not_saved_delete, () -> new Thread(() -> {
-              for (File scan : getStore().unfinished())
-                if (sNotSaved.contains(scan.getName()))
-                  getStore().remove(scan);
-            }).start()));
+    dialog.setNeutralButton(R.string.scan_not_saved_delete, (d, which) -> confirmDeleteNotSaved());
     dialog.setNegativeButton(R.string.later, null);
     if (mNotSaved != null)
       mNotSaved.dismiss();
-    mNotSaved = dialog.create();
-    mNotSaved.getWindow().setBackgroundDrawable(getDrawable(R.drawable.background_dialog));
-    mNotSaved.show();
+    mNotSaved = show(dialog);
+  }
+
+  private void confirmDeleteNotSaved()
+  {
+    AlertDialog.Builder dialog = new AlertDialog.Builder(this);
+    dialog.setTitle(R.string.scan_not_saved_delete);
+    dialog.setMessage(R.string.continue_question);
+    dialog.setPositiveButton(android.R.string.ok, (d, which) -> new Thread(() -> {
+      for (File scan : getStore().unfinished())
+        if (sNotSaved.contains(scan.getName()))
+          getStore().remove(scan);
+    }).start());
+    dialog.setNegativeButton(android.R.string.cancel, null);
+    mNotSaved = show(dialog);
+  }
+
+  private Dialog show(AlertDialog.Builder dialog)
+  {
+    Dialog d = dialog.create();
+    d.getWindow().setBackgroundDrawable(getDrawable(R.drawable.background_dialog));
+    d.show();
+    return d;
   }
 
   public void refreshUI()
@@ -377,9 +393,7 @@ public class FileManager extends AbstractActivity implements View.OnClickListene
     dialog.setNeutralButton(R.string.arcore_devices, (d, which) ->
             openURL(this, "https://developers.google.com/ar/devices"));
     dialog.setNegativeButton(android.R.string.ok, null);
-    Dialog d = dialog.create();
-    d.getWindow().setBackgroundDrawable(getDrawable(R.drawable.background_dialog));
-    d.show();
+    show(dialog);
   }
 
   protected void setupPermissions() {

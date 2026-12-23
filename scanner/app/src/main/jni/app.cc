@@ -52,10 +52,14 @@ namespace oc {
         }
         reconstruction.Setup(res, dmin, dmax, noise, holesFilling, poseCorrection, distortion, clearing, dataset_path);
 
+        //can the scan be written?
+        if (mode < 0)
+            return true;
         std::string access = reconstruction.dataset->GetPath() + "/test.txt";
         FILE* file = fopen(access.c_str(), "w");
         if (file) {
             fclose(file);
+            remove(access.c_str());
             return true;
         } else {
             return false;

@@ -15,6 +15,8 @@ Android app: nothing in `scanner/` or `common/` is built or changed. Results and
 | `src/common.h` | welded mesh, PLY + OBJ (vertex colour) writers in the app's export frame, memory, timing |
 | `src/compat/unistd.h` | Windows stand-in for the fork's POSIX paging calls (Windows build only) |
 | `metrics.py` | mesh_stats + compare_meshes numbers, plane noise, flat-surface holes, desk-edge bevel |
+| `holes.py` | length of the open edges of models, and how much of it is small holes |
+| `texture_detail.py` | contrast and placement of a texture's fine detail, against the photos |
 | `render.py` | offscreen side-by-side renders (shaded geometry + colour) from a dataset camera pose |
 | `run_all.py` | the quality runs and their metrics: `--set sweep` (fork weight threshold) and `--set main` (equal-band matrix) |
 | `android/run_parallax.ps1` | builds `eval_parallax` for arm64, times it on a phone in `/data/local/tmp/parallax_engine` and removes it again |

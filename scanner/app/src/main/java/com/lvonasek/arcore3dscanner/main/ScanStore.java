@@ -127,10 +127,11 @@ public class ScanStore {
   /** Starts the export of a dataset. False if the storage is full. */
   public synchronized boolean export(File dataset) {
     File scan = new File(root, PREFIX + newName());
+    File temp = new File(scan.getPath() + TRASH); //until it is marked
     Properties marker = new Properties();
     marker.setProperty(SOURCE, dataset.getAbsolutePath());
     marker.setProperty(PROCESS, "0");
-    return scan.mkdirs() && write(scan, marker);
+    return temp.mkdirs() && write(temp, marker) && IO.rename(temp, scan);
   }
 
   /** Counts a new attempt to make the model. False if there is no point in another one. */
