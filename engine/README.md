@@ -2,9 +2,9 @@
 
 Parallax's own 3D reconstruction engine: depth and colour frames in, a coloured triangle mesh out.
 It is one small C++17 library for both uses, the live preview (4 cm voxels) and the finer rebuild after
-the scan (2 to 1.5 cm). Only the voxel size differs. It is meant to replace Google's closed Tango3DR library.
+the scan (2 cm). It is meant to replace Google's closed Tango3DR library.
 
-**Status: part 1.** The library, its tests and the comparison are done; the app does not use it yet.
+**Status:** it makes the final model after every scan. The live scan and the textures still use Tango3DR.
 Measured results: [docs/engine_own/RESULTS.md](../docs/engine_own/RESULTS.md).
 
 ## Use
@@ -30,6 +30,19 @@ parallax::Mesh model = engine.FullMesh();  // small floating pieces left out
 
 AI depth: integrate it as a second frame with the same pose and lower weights.
 
+## In the app: the model after a scan
+
+`common/postproc/rebuild.cc` replays the saved dataset, right after a scan and for "Export as 3D model":
+
+1. Fuse every frame at 2 cm (finer if the user chose a finer scan resolution).
+2. Align every frame's depth to that model (`AlignToModel`) and fuse again. ARCore's depth is often a few
+   centimetres off from one frame to the next, as a whole; this takes most of that out.
+3. With AI depth on, its points go into the same second pass with less weight.
+4. Leave out loose pieces under 0.02 m2, then Tango3DR puts the textures on.
+
+`Settings::sure_depth = 1` makes depth beyond 1 m count less, the further the less. If the rebuild fails, the
+Tango3DR model is used as before, so a scan is never lost.
+
 ## How it works
 
 - **Map**: a hash table of 8x8x8 voxel blocks, created where depth is seen, so the scan can grow in any
@@ -49,6 +62,7 @@ at 2 cm voxels and 9 to 14 cm at 4 cm. The fixes tried cost detail everywhere el
 | `engine.h` | the whole API |
 | `engine.cc` | fusing |
 | `mesh.cc`, `mc_table.h` | meshing |
+| `align.cc` | drawing the model's depth, and aligning a frame's depth to it |
 | `depth_points.cc` | points of a depth image back into that image |
 | `block.h` | storage of one block (internal) |
 | `tests/engine_test.cc` | tests on synthetic scenes |
@@ -85,13 +99,11 @@ Changed on purpose:
 
 ## Next parts
 
-1. **Rebuild after the scan.** Use the engine in `Reconstruction::Undo` and `ai_rebuild.cc`, which already
-   replay the saved dataset. Start at 2 cm: finer showed no gain. Check the models on the phone.
+1. **Done: the model after the scan**, see above.
 2. **Live preview.** Use it in `TangoScan::Update`, with meshing on its own thread. Measure the frame rate in
    the real app, then decide between 4, 3 and 2 cm.
 3. **Texturing.** Tango3DR also makes the textures. Write our own, starting from the Apache-2.0 texturer
    of the CalculatedCausality fork, which works on any mesh plus the dataset's pictures.
-4. **Remove Tango3DR** once nothing calls it.
+4. **Remove Tango3DR** once nothing calls it. That includes the fallback in `Main.bindAR` and Undo.
 
-From the end of part 1 to the end of part 2, the app has both engines in its code. They are never used
-for the same job, and the user sees no choice.
+Until then the app has both engines in its code. The user sees no choice.
