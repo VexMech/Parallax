@@ -15,7 +15,7 @@ Raw numbers: [`results/`](results/) (`own` = ours, `se2` = supereight2).
   usually fewer pieces, less memory, and about 3 times faster (on the PC, both on one core). Accuracy is
   the same.
 - **On the phone it leaves plenty of room for 30 fps at 4 cm**, measured outside the app. 3 cm fits on an
-  idle phone, but not always on a busy one. **These timings are provisional**, see [Speed](#speed-on-the-phone).
+  idle phone, but not always on a busy one.
 
 ## What was compared
 
@@ -123,32 +123,30 @@ These depth frames come from the same phone camera, so an error ARCore always ma
 
 ## Speed on the phone
 
-**Provisional: to be measured again.** Another test ran on the same phone at the same time, so these numbers
-may be off in either direction. They also predate the last engine changes.
-
 Galaxy S20 FE, engine alone in a small command-line program, one thread. Per frame: fuse the depth, then
-re-mesh what changed. Milliseconds: median / 90 % of the frames are faster than this.
+re-mesh what changed. Milliseconds: median / 90 % of the frames are faster than this. Nothing else was
+being tested on the phone; it was cool (26 to 28 °C, no throttling) and the screen was on.
 
 | room scan | fuse | re-mesh | together | 90 % value, last quarter of the scan |
 |---|---:|---:|---:|---:|
-| **4 cm** | 2.1 / 2.6 | 1.8 / 2.7 | **3.9 / 5.2** | 5.1 |
-| **3 cm** | 2.8 / 3.8 | 3.0 / 4.5 | **5.8 / 8.3** | 8.1 |
-| 2 cm | 5.7 / 8.3 | 7.3 / 12.0 | 13.4 / 20.5 | 20.9 |
-| 4 cm, scan replayed three times (843 frames) | 2.1 / 2.7 | 1.8 / 2.9 | 4.0 / 5.5 | 5.8 |
-| 4 cm, all cores kept busy by other work | 4.5 / 14.7 | 3.1 / 14.1 | 11.9 / 27.0 | 28.7 |
-| 3 cm, all cores kept busy by other work | 7.1 / 16.7 | 7.1 / 19.9 | 15.8 / 34.2 | 43.1 |
-| 4 cm, only the phone's slow cores | 11.6 / 14.5 | 9.1 / 14.1 | 21.1 / 28.1 | 28.4 |
+| **4 cm** | 2.2 / 2.8 | 2.4 / 3.5 | **4.5 / 6.1** | 6.0 |
+| **3 cm** | 3.0 / 4.1 | 3.8 / 5.8 | **6.9 / 9.8** | 9.7 |
+| 2 cm | 5.7 / 8.4 | 9.0 / 13.6 | 15.0 / 21.7 | 21.7 |
+| 4 cm, scan replayed three times (843 frames) | 2.2 / 2.9 | 2.4 / 3.7 | 4.7 / 6.5 | 6.9 |
+| 4 cm, all cores kept busy by other work | 3.0 / 10.9 | 3.4 / 10.5 | 7.2 / 17.9 | 21.1 |
+| 3 cm, all cores kept busy by other work | 4.8 / 16.9 | 6.0 / 16.2 | 12.3 / 30.0 | 31.8 |
+| 4 cm, only the phone's slow cores | 11.8 / 14.8 | 10.5 / 15.4 | 22.8 / 30.0 | 30.6 |
 
-Desk and wall are faster: 2.7 / 3.3 and 2.2 / 3.2 ms at 4 cm.
+Desk and wall are faster: 3.1 / 3.8 and 2.4 / 3.7 ms at 4 cm.
 
 - 30 fps allows 33 ms per frame. Tango3DR takes 27 / 49 ms in the app, **but that was measured in the
   running app**, with ARCore, the display and a warm phone. Ours ran alone on a cool phone. The busy and
   slow-core rows are a rough stand-in. Only a test in the app will tell.
-- The app's other work per frame, 7 to 9 ms, comes on top. At 4 cm that still fits into 33 ms for a typical
-  frame of the busy phone. At 3 cm the busy phone misses 33 ms in one frame of ten even without it.
+- The app's other work per frame, 7 to 9 ms, comes on top. With it, the room scan on the busy phone would miss
+  33 ms in about 1 frame of 40 at 4 cm, and 1 of 6 at 3 cm. On the idle phone neither misses any.
 - Replaying three times shows that more frames don't slow it down. It does not test a larger space; the
   time grows with how much is in view.
-- Rebuild at 1.5 cm after the scan: desk 0.5 s, wall 0.9 s, room 2.9 to 3.6 s, without reading the files.
+- Rebuild at 1.5 cm after the scan: desk 0.5 s, wall 1.0 s, room 3.3 s, without reading the files.
 
 ## Memory
 
