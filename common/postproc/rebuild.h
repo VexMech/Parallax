@@ -15,7 +15,7 @@ namespace oc {
      * Two passes: the first one fuses ARCore's depth; the second one fuses it again with every
      * frame's depth aligned to the first model, and with AI depth in the gaps if `ai` is given.
      * SkipAi() makes a running rebuild go on without the AI depth. The dataset is not changed.
-     * False (error set) on failure; the caller then falls back to the Tango3DR model.
+     * False (error set) on failure; the caller then falls back to the mesh of the live scan.
      */
     struct RebuildOptions {
         std::string output;

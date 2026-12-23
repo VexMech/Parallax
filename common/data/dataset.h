@@ -2,38 +2,12 @@
 #define DATA_DATASET_H
 
 #include <glm/glm.hpp>
-#include <tango_3d_reconstruction_api.h>
 #include <atomic>
 #include <functional>
 #include <string>
 #include <vector>
 
 namespace oc {
-
-    struct GridIndex {
-        Tango3DR_GridIndex indices;
-
-        bool operator==(const GridIndex &other) const;
-
-        std::string toString() const {
-            char buffer[32];
-            sprintf(buffer, "%d %d %d", indices[0], indices[1], indices[2]);
-            return "@ " + std::string(buffer);
-        }
-    };
-
-    struct GridIndexHasher {
-        std::size_t operator()(const oc::GridIndex &index) const {
-            std::size_t val = std::hash<int>()(index.indices[0]);
-            val = hash_combine(val, std::hash<int>()(index.indices[1]));
-            val = hash_combine(val, std::hash<int>()(index.indices[2]));
-            return val;
-        }
-
-        static std::size_t hash_combine(std::size_t val1, std::size_t val2) {
-            return (val1 << 1) ^ val2;
-        }
-    };
 
     enum Pose { COLOR_CAMERA, OPENGL_CAMERA, SCREEN_CAMERA, MAX_CAMERA };
 
@@ -70,24 +44,26 @@ namespace oc {
         /** <index>.tms: timestamp sharpness cx cy fx fy (step 2+), only the timestamp in
          *  older datasets. Returns how many values were read (0 if there is no file). */
         int ReadFrameInfo(int index, double* values);
-        /** The frame's point cloud. An empty cloud (and Errors::Report) if its .pcl is missing,
+        /** The frame's point cloud: x, y, z in the frame of COLOR_CAMERA (m) and the confidence. An
+         *  empty cloud (and Errors::Report) if its .pcl is missing,
          *  e.g. the process was killed after the frame's state and pose were written but before
          *  its .pcl: callers that fuse with it check HasPointCloud first (the file exists and holds
-         *  at least the point count). The timestamp is 0. */
-        Tango3DR_PointCloud ReadPointCloud(int index);
+         *  at least the point count). */
+        std::vector<glm::vec4> ReadPointCloud(int index);
         bool HasPointCloud(int index);
         /** The frame's poses; identity matrices (and an error in the log) if its .mat is
          *  missing: callers that fuse or texture with it check HasPose first. */
         std::vector<glm::mat4> ReadPose(int index);
         bool HasPose(int index);
-        std::vector<std::pair<GridIndex, Tango3DR_Mesh*> > ReadPreview(int index, bool empty);
+        /** The changes of the mesh made with this frame, as WritePreview got them; empty if there are none. */
+        std::string ReadPreview(int index);
         void ReadState(int& count, int& width, int& height, double& cx, double& cy, double& fx, double& fy);
         float ReadYaw();
 
         void WriteDistortion(const std::vector<float>& data);
-        void WritePointCloud(int index, const Tango3DR_PointCloud& t3dr_depth);
+        void WritePointCloud(int index, const std::vector<glm::vec4>& points);
         void WritePose(int index, const std::vector<glm::mat4>& pose);
-        void WritePreview(int index, const std::vector<std::pair<GridIndex, Tango3DR_Mesh*> >& preview);
+        void WritePreview(int index, std::string preview);
         void WriteState(int count, int width, int height, double cx, double cy, double fx, double fy);
         void WriteYaw(float yaw);
 

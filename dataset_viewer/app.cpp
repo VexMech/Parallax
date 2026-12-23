@@ -67,8 +67,8 @@ void loadFrame()
         int size = 0;
         FILE* file = fopen(dataset->GetFileName(poseIndex, ".pcl").c_str(), "rb");
         fread(&size, sizeof(int), 1, file);
-        Tango3DR_Vector4* points = new Tango3DR_Vector4[size];
-        fread(points, sizeof(Tango3DR_Vector4), size, file);
+        glm::vec4* points = new glm::vec4[size];
+        fread(points, sizeof(glm::vec4), size, file);
         fclose(file);
 
         glm::mat4 depth_mat = dataset->ReadPose(poseIndex)[oc::COLOR_CAMERA];

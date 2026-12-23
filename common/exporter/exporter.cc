@@ -28,7 +28,7 @@ void Exporter::ConvertFrame(Dataset* dataset, int poseIndex, int poseCount)
     float c = glm::cos(-yaw);
 
     //get point cloud
-    Tango3DR_PointCloud p = dataset->ReadPointCloud(poseIndex);
+    const std::vector<glm::vec4> points = dataset->ReadPointCloud(poseIndex);
 
     //get matrices and captured photo
     std::vector<glm::mat4> pose = dataset->ReadPose(poseIndex);
@@ -36,10 +36,10 @@ void Exporter::ConvertFrame(Dataset* dataset, int poseIndex, int poseCount)
 
     //convert point cloud into world space and colorize it
     Mesh pcl;
-    for (unsigned int i = 0; i < p.num_points; i++)
+    for (const glm::vec4& p : points)
     {
-        if ((p.points[i][2] > 0) && (p.points[i][2] < 10)) {
-            glm::vec4 v = pose[COLOR_CAMERA] * glm::vec4(p.points[i][0], p.points[i][1], p.points[i][2], 1.0f);
+        if ((p.z > 0) && (p.z < 10)) {
+            glm::vec4 v = pose[COLOR_CAMERA] * glm::vec4(p.x, p.y, p.z, 1.0f);
             glm::vec4 t = pose[SCREEN_CAMERA] * glm::vec4(v.x, v.y, v.z, 1.0f);
             t /= fabs(t.w);
             t = t * 0.5f + 0.5f;
@@ -51,7 +51,6 @@ void Exporter::ConvertFrame(Dataset* dataset, int poseIndex, int poseCount)
             }
         }
     }
-    delete[] p.points;
     delete jpg;
 
     Process(pcl, pose, poseIndex);

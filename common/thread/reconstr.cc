@@ -1,5 +1,6 @@
 #include <android/log.h>
 #include <time.h>
+#include <climits>
 #include <sstream>
 #include <unistd.h>
 
@@ -14,10 +15,27 @@ namespace oc {
 
     Reconstruction* g_reconstruction = nullptr;
 
+    // The voxel map of the live scan is kept under about 256 MB (6 KB per block): beyond that the parts farthest
+    // from the camera are forgotten. Their mesh stays on the screen, and the final model is made without a limit.
+    const size_t kMaxBlocks = 40000;
+
     // The frame jobs below run on the reconstruction worker (Reconstruction::RunJob)
     // while it holds binder_; RunJob gives binder_ back after they return.
 
     void ProcessReconstruction();
+
+    // An image as the engine reads it. Its data starts with the bottom row.
+    parallax::ColourImage ColourOf(Image* image, const parallax::Camera& camera) {
+        parallax::ColourImage colour;
+        colour.camera = camera;
+        colour.width = image->GetWidth();
+        colour.height = image->GetHeight();
+        colour.pixel_bytes = 4;
+        colour.stride = -colour.width * 4;
+        colour.data = image->GetData() + (size_t)(colour.height - 1) * colour.width * 4;
+        colour.extend = true;   //the depth image shows more than the colour image
+        return colour;
+    }
 
     void ProcessDummy() {
         // Not scanning: hold the token for 100 ms so the GL thread refreshes the
@@ -142,16 +160,6 @@ namespace oc {
 
     void ProcessReconstruction() {
 
-        //no Tango3DR context: Setup3DR failed and reported it
-        if (!g_reconstruction->scan.Context()) {
-            return;
-        }
-
-        //process camera calibration
-        int scale = g_reconstruction->frame_image->GetWidth() > 1000 ? 3 : 1;
-        Tango3DR_CameraCalibration camera = g_reconstruction->GetCalibration(scale);
-        Tango3DR_ReconstructionContext_setColorCalibration(g_reconstruction->scan.Context(), &camera);
-
         //quit if there is nothing to be processed
         if (g_reconstruction->frame_points.empty()) {
             return;
@@ -160,7 +168,7 @@ namespace oc {
         //per-stage timing of one fused frame (logcat tag 3DScanJob): what limits the fusion rate
         struct timespec job_t0;
         clock_gettime(CLOCK_MONOTONIC, &job_t0);
-        double job_ms[8] = {0};
+        double job_ms[6] = {0};
         int job_stage = 0;
         auto job_mark = [&]() {
             struct timespec t;
@@ -168,68 +176,66 @@ namespace oc {
             job_ms[job_stage++] = (t.tv_sec - job_t0.tv_sec) * 1e3 + (t.tv_nsec - job_t0.tv_nsec) * 1e-6;
         };
 
-        //Retango (depth) is only used by the frame jobs, which run one at a time on this
-        //worker, so it needs no render_mutex_ (waiting for the GL thread to finish its
-        //frame cost this stage up to 30 ms)
-        g_reconstruction->depth.ADD(g_reconstruction->frame_points, g_reconstruction->frame_pose[COLOR_CAMERA], g_reconstruction->frame_image);
-        job_mark(); //0: Retango ADD
+        Reconstruction* r = g_reconstruction;
+        const glm::mat4 pose = r->frame_pose[COLOR_CAMERA];
+        r->frame_pose[OPENGL_CAMERA] = r->frame_viewmat;
 
-        //get data in Tango3DR format
-        Tango3DR_ImageBuffer t3dr_image;
-        t3dr_image.width = (uint32_t) g_reconstruction->frame_image->GetWidth() / scale;
-        t3dr_image.height = (uint32_t) g_reconstruction->frame_image->GetHeight() / scale;
-        t3dr_image.stride = (uint32_t) (g_reconstruction->frame_image->GetWidth()) / scale;
-        t3dr_image.timestamp = g_reconstruction->frame_timestamp;
-        t3dr_image.format = TANGO_3DR_HAL_PIXEL_FORMAT_YCrCb_420_SP;
-        t3dr_image.data = g_reconstruction->frame_image->ExtractYUVDownscaled(scale);
-        job_mark(); //1: YUV for Tango3DR
-        Tango3DR_Pose image_pose = g_reconstruction->texturize.Extract3DRPose(g_reconstruction->frame_pose[COLOR_CAMERA]);
-        g_reconstruction->frame_pose[OPENGL_CAMERA] = g_reconstruction->frame_viewmat;
+        //points in the camera frame, for phones without a depth image with estimated ones
+        std::vector<glm::vec4> points;
+        if (r->frame_sparse) {
+            r->depth.ADD(r->frame_points, pose, r->frame_image);
+            points = r->depth.Points();
+        } else {
+            const glm::mat4 world2camera = glm::inverse(pose);
+            points.reserve(r->frame_points.size());
+            for (const glm::vec4& p : r->frame_points)
+                points.emplace_back(glm::vec3(world2camera * glm::vec4(glm::vec3(p), 1.0f)), p.w);
+        }
+        Tango3DR_CameraCalibration calibration = r->GetCalibration();
+        const parallax::Camera camera{(float)calibration.fx, (float)calibration.fy, (float)calibration.cx, (float)calibration.cy};
+        const parallax::DepthMap depth = parallax::DepthFromPoints(points.data(), points.size(), camera);
+        job_mark(); //0: depth image
 
-        //process pointcloud
-        if (!g_reconstruction->scan.Update(&g_reconstruction->depth, g_reconstruction->frame_timestamp,
-                &image_pose, &t3dr_image, &image_pose, g_reconstruction->holes_filling)) {
+        std::vector<parallax::BlockMesh> changes = r->scan->Fuse(depth, ColourOf(r->frame_image, camera), pose);
+        if (changes.empty()) {
             return;
         }
-        job_mark(); //2: Tango3DR update
+        job_mark(); //1: fusion and mesh
 
         //confirm that frame is in dataset
-        camera = g_reconstruction->GetCalibration(1);
-        g_reconstruction->dataset->WriteDistortion(g_reconstruction->frame_distortion);
-        g_reconstruction->texturize.Add(g_reconstruction->frame_image, g_reconstruction->frame_timestamp,
-                                        &camera, g_reconstruction->frame_pose, g_reconstruction->dataset);
-        job_mark(); //3: texture frame (JPEG, sharpness, pose files)
+        r->dataset->WriteDistortion(r->frame_distortion);
+        r->texturize.Add(r->frame_image, r->frame_timestamp, &calibration, r->frame_pose, r->dataset);
+        job_mark(); //2: texture frame (JPEG, sharpness, pose files)
 
-        //process reconstructed geometry
         //in memory: GetLatestIndex reads state.txt, which would wait for the queued writes
-        int index = g_reconstruction->texturize.GetLastAdded();
-        g_reconstruction->dataset->WritePreview(index, g_reconstruction->scan.Added());
+        const int index = r->texturize.GetLastAdded();
+        r->dataset->WritePreview(index, parallax::LiveScan::Pack(changes));
+        std::vector<Component> holes;
+        if (r->holes_filling) holes = FindHoles(changes);
+        r->scan->Remember(index, changes);
         {
-            std::lock_guard<std::mutex> render_lock(g_reconstruction->render_mutex_);
-            g_reconstruction->scan.Merge();
-            g_reconstruction->frame_index = index;
+            std::lock_guard<std::mutex> render_lock(r->render_mutex_);
+            r->scan->Show(changes);
+            r->frame_index = index;
         }
-        job_mark(); //4: preview + merge
+        job_mark(); //3: preview file, show
 
-        //save point cloud into dataset
-        Tango3DR_PointCloud* pcl = g_reconstruction->depth.PCL(g_reconstruction->frame_timestamp);
-        g_reconstruction->dataset->WritePointCloud(index, *pcl);
-        Tango3DR_PointCloud_destroy(pcl);
-        delete pcl; //the struct comes from new in Retango::PCL
-        job_mark(); //5: point cloud file
+        r->dataset->WritePointCloud(index, points);
+        job_mark(); //4: point cloud file
 
         //postprocess pointcloud
-        g_reconstruction->depth.RES(g_reconstruction->scan.Resolution());
-        if (g_reconstruction->frame_sparse) g_reconstruction->depth.UPD(g_reconstruction->frame_image, g_reconstruction->frame_pose[COLOR_CAMERA], true);
-        if (g_reconstruction->holes_filling) g_reconstruction->depth.ADD(g_reconstruction->scan.Components(), g_reconstruction->frame_pose[COLOR_CAMERA], false);
-        job_mark(); //6: post-process
+        if (r->frame_sparse) {
+            r->depth.RES(r->scan->Voxel());
+            r->depth.UPD(r->frame_image, pose, true);
+            if (r->holes_filling) r->depth.ADD(holes, pose, false);
+        }
+        job_mark(); //5: post-process
         __android_log_print(ANDROID_LOG_INFO, "3DScanJob",
-                            "frame %d: %d points, total %.0f ms = retango %.0f, yuv %.0f, tango3dr %.0f, "
-                            "texture frame %.0f, merge %.0f, pcl %.0f, post %.0f; writer queue %d",
-                            index, (int)g_reconstruction->frame_points.size(), job_ms[6], job_ms[0],
-                            job_ms[1] - job_ms[0], job_ms[2] - job_ms[1], job_ms[3] - job_ms[2],
-                            job_ms[4] - job_ms[3], job_ms[5] - job_ms[4], job_ms[6] - job_ms[5],
-                            g_reconstruction->dataset->Pending());
+                            "frame %d: %d points, total %.0f ms = depth %.1f, fusion %.1f, "
+                            "texture frame %.0f, show %.1f, pcl %.0f, post %.0f; writer queue %d; map %.0f MB",
+                            index, (int)points.size(), job_ms[5], job_ms[0], job_ms[1] - job_ms[0],
+                            job_ms[2] - job_ms[1], job_ms[3] - job_ms[2], job_ms[4] - job_ms[3], job_ms[5] - job_ms[4],
+                            r->dataset->Pending(), r->scan->MemoryBytes() / 1048576.0);
 
         //photo mode
         if (g_reconstruction->photo_mode) {
@@ -239,7 +245,7 @@ namespace oc {
         g_reconstruction->request_newprojection = true;
     }
 
-    Reconstruction::Reconstruction() {
+    Reconstruction::Reconstruction() : scan(new parallax::LiveScan(parallax::Settings())) {
         dataset = nullptr;
         // Capacity 2, not 1: a job gives binder_ back just before it returns, so the GL
         // thread can post the next frame while the worker still counts the old job as
@@ -316,9 +322,9 @@ namespace oc {
         return error;
     }
 
-    Tango3DR_CameraCalibration Reconstruction::GetCalibration(int scale) {
-        float w = frame_image->GetWidth() / scale;
-        float h = frame_image->GetHeight() / scale;
+    Tango3DR_CameraCalibration Reconstruction::GetCalibration() {
+        float w = frame_image->GetWidth();
+        float h = frame_image->GetHeight();
         Tango3DR_CameraCalibration camera;
         texturize.ApplyDistortion(camera, frame_distortion);
         camera.width = (uint32_t) w;
@@ -342,9 +348,6 @@ namespace oc {
             output = texturize.GetEvent();
         if (!GLSL::GetError().empty())
             output = GLSL::GetError();
-        if (output.empty()) {
-            //output = depth.DBG() + scan.DebugInfo();
-        }
         event_ = "";
         event_mutex_.unlock();
         return output;
@@ -362,68 +365,18 @@ namespace oc {
 
     void Reconstruction::PreviewChange(int frames) {
         binder_.Acquire();
-
-        //update cache
-        int last = texturize.GetLatestIndex(dataset);
-        if (preview_start.size() != last) {
-            preview_start.clear();
-            for (int i = 0; i <= last; i++) {
-                for (std::pair<GridIndex, Tango3DR_Mesh *>& p : dataset->ReadPreview(i, true)) {
-                    if (preview_start.find(p.first) == preview_start.end()) {
-                        preview_start[p.first] = i;
-                    }
-                }
-            }
+        try {
+            const int last = texturize.GetLatestIndex(dataset);
+            const int frame = (int)glm::clamp((long)frame_index + frames, -1L, (long)last);
+            std::vector<parallax::BlockMesh> changes =
+                    scan->LookBack(frame, [this](int i) { return dataset->ReadPreview(i); });
+            std::lock_guard<std::mutex> render_lock(render_mutex_);
+            scan->Show(changes);
+            frame_index = frame;
+        } catch (const std::exception& e) {   // mostly std::bad_alloc
+            LOGE("Undo preview failed: %s", e.what());
+            Errors::Report("undo preview", 0);
         }
-
-        //select frame
-        std::vector<int> dataIndex;
-        long frame_previous = frame_index;
-        frame_index += frames;
-        if (frame_index <= -1) frame_index = -1;
-        if (frame_index >= last) frame_index = last;
-        if (frame_index >= 0) {
-            if (frames > 0) {
-                for (int i = frame_previous + 1; i <= frame_index; i++) {
-                    dataIndex.push_back(i);
-                }
-            } else {
-                for (int i = frame_previous - 1; i >= frame_index; i--) {
-                    dataIndex.push_back(i);
-                }
-            }
-        }
-
-        //prepare frames
-        std::vector<std::pair<GridIndex, Tango3DR_Mesh *> > data;
-        for (int i : dataIndex) {
-            for (std::pair<GridIndex, Tango3DR_Mesh *>& d : dataset->ReadPreview(i, false)) {
-                for (int j = data.size() - 1; j >= 0; j--) {
-                    if (data[j].first == d.first) {
-                        Tango3DR_Status ret = Tango3DR_Mesh_destroy(data[j].second);
-                        if (ret != TANGO_3DR_SUCCESS)
-                            Errors::Report("Tango3DR_Mesh_destroy", ret);
-                        data.erase(data.begin() + j);
-                        if (data.empty()) {
-                            break;
-                        }
-                    }
-                }
-                data.push_back(d);
-            }
-        }
-
-        //apply frames
-        std::vector<GridIndex> toDelete;
-        for (std::pair<const GridIndex, int>& startIndex : preview_start) {
-            if (startIndex.second > frame_index) {
-                toDelete.push_back(startIndex.first);
-            }
-        }
-        render_mutex_.lock();
-        scan.Merge(data);
-        scan.Delete(toDelete);
-        render_mutex_.unlock();
         binder_.Release();
     }
 
@@ -470,7 +423,20 @@ namespace oc {
         binder_.Acquire();
         delete dataset;
         dataset = new Dataset(dataset_path);
-        scan.Setup3DR(fabs(res), dmin, dmax, noise, clearing);
+
+        parallax::Settings settings;
+        settings.voxel = (float)fabs(res);
+        settings.min_depth = (float)dmin;
+        settings.max_depth = (float)dmax;
+        settings.clear_space = clearing;
+        settings.min_piece_vertices = noise;
+        settings.max_blocks = kMaxBlocks;
+        std::unique_ptr<parallax::LiveScan> fresh(new parallax::LiveScan(settings));
+        {
+            std::lock_guard<std::mutex> render_lock(render_mutex_);
+            scan.swap(fresh);
+            frame_index = -1;
+        }
         binder_.Release();
     }
 
@@ -512,136 +478,93 @@ namespace oc {
         binder_.Release();
     }
 
-    void Reconstruction::Undo(bool fromUser, bool applyTextures) {
+    bool StoredFrame::Read(Dataset* dataset, int index, const parallax::Camera& last) {
+        //a frame without its pose would be fused at the origin
+        if (!dataset->HasPose(index) || !dataset->HasPointCloud(index)) {
+            Errors::Report("dataset: frame without pose or points", index);
+            return false;
+        }
+        camera = last;
+        double info[6];
+        if (dataset->ReadFrameInfo(index, info) == 6)
+            camera = {(float)info[4], (float)info[5], (float)info[2], (float)info[3]};
+        pose = dataset->ReadPose(index)[COLOR_CAMERA];
+        const std::vector<glm::vec4> points = dataset->ReadPointCloud(index);
+        depth = parallax::DepthFromPoints(points.data(), points.size(), camera);
+        return true;
+    }
+
+    void Reconstruction::Undo(bool fromUser, bool colours) {
         binder_.Acquire();
-        render_mutex_.lock();
+        try {
+            const int last = texturize.GetLatestIndex(dataset);
+            if (!fromUser || (frame_index < last)) {
+                for (int i = last; fromUser && (i > frame_index); i--)
+                    texturize.DeleteLast(dataset);
+                FuseDataset(colours);
+            }
+        } catch (const std::exception& e) {   // mostly std::bad_alloc
+            LOGE("Undo failed: %s", e.what());
+            Errors::Report("undo", 0);
+        }
+        texturize.SetEvent("");
         request_newprojection = true;
-        if (!scan.Context()) {
-            //Setup3DR failed and reported it: nothing can be reconstructed
-            render_mutex_.unlock();
-            binder_.Release();
-            return;
-        }
-        if (!scan.Data().empty() || !fromUser) {
-            scan.ClearContext();
-            render_mutex_.unlock();
-            if (!scan.Context()) {
-                //Setup3DR failed again inside ClearContext and reported it
-                binder_.Release();
-                return;
-            }
-
-            if (fromUser) {
-                while (true) {
-                    int index = texturize.GetLatestIndex(dataset);
-                    if (index < 0)
-                        break;
-                    if (frame_index < index) {
-                        texturize.DeleteLast(dataset);
-                    } else {
-                        break;
-                    }
-                }
-            }
-
-            //mesh reconstruction
-            double temp;
-            Tango3DR_Status ret;
-            int count, width, height;
-            dataset->ReadState(count, width, height, temp, temp, temp, temp);
-            int scale = width > 1000 ? 3 : 1;
-            Tango3DR_ImageBuffer image;
-            image.width = (uint32_t) width / scale;
-            image.height = (uint32_t) height / scale;
-            image.stride = (uint32_t) width / scale;
-            image.format = TANGO_3DR_HAL_PIXEL_FORMAT_YCrCb_420_SP;
-            if (!applyTextures) image.data = new unsigned char[width / scale * height / scale * 2];
-            std::unordered_map<GridIndex, bool, GridIndexHasher> added;
-            for (int i = 0; i < count; i++) {
-                std::ostringstream ss;
-                ss << "CONVERT ";
-                ss << i + 1;
-                ss << "/";
-                ss << count + 1;
-                texturize.SetEvent(ss.str());
-
-                //a frame without its pose would be fused at the origin: leave it out
-                if (!dataset->HasPose(i)) {
-                    Errors::Report("Undo: frame without pose", i);
-                    continue;
-                }
-                //nor without its point cloud (the process was killed before its .pcl was written)
-                if (!dataset->HasPointCloud(i)) {
-                    Errors::Report("Undo: frame without point cloud", i);
-                    continue;
-                }
-                //per-frame intrinsics, as the live fusion (GetCalibration) and ApplyFrames use
-                texturize.SetCalibration(scan.Context(), dataset, i, scale);
-                Tango3DR_Pose image_pose = texturize.Extract3DRPose(dataset->ReadPose(i)[COLOR_CAMERA]);
-                Tango3DR_PointCloud t3dr_depth = dataset->ReadPointCloud(i);
-
-                Tango3DR_GridIndexArray t3dr_updated;
-                if (applyTextures) {
-                    Image frame(dataset->GetFileName(i, ".jpg"));
-                    if ((frame.GetWidth() == width) && (frame.GetHeight() == height)) {
-                        image.data = frame.ExtractYUVDownscaled(scale);
-                    } else {
-                        //missing or unreadable JPEG (Image gives a 1x1 placeholder): fuse the
-                        //depth with a neutral grey frame of the size Tango3DR was told
-                        Errors::Report("Undo frame image", i);
-                        size_t bytes = (size_t) image.width * image.height * 2;
-                        image.data = new unsigned char[bytes];
-                        memset(image.data, 128, bytes);
-                    }
-                }
-                ret = Tango3DR_updateFromPointCloud(scan.Context(), &t3dr_depth, &image_pose,
-                                                    &image, &image_pose, &t3dr_updated);
-                if (ret == TANGO_3DR_SUCCESS) {
-                    GridIndex index;
-                    unsigned long size = t3dr_updated.num_indices;
-                    for (unsigned long it = 0; it < size; ++it) {
-                        index.indices[0] = t3dr_updated.indices[it][0];
-                        index.indices[1] = t3dr_updated.indices[it][1];
-                        index.indices[2] = t3dr_updated.indices[it][2];
-                        added[index] = true;
-                    }
-                    Tango3DR_GridIndexArray_destroy(&t3dr_updated);
-                }
-                Tango3DR_PointCloud_destroy(&t3dr_depth);
-                if (applyTextures) delete[] image.data;
-            }
-            if (!applyTextures) delete[] image.data;
-            texturize.SetEvent("");
-
-            //unpack results
-            std::vector<std::pair<GridIndex, Tango3DR_Mesh*> > toAdd;
-            for (auto &p : added) {
-                std::pair<GridIndex, Tango3DR_Mesh*> pair;
-                pair.first = p.first;
-                pair.second = new Tango3DR_Mesh();
-                ret = Tango3DR_extractMeshSegment(scan.Context(), pair.first.indices, pair.second);
-                if (ret != TANGO_3DR_SUCCESS) {
-                    //skip this block, keep the rest of the model
-                    Errors::Report("Tango3DR_extractMeshSegment", ret);
-                    delete pair.second;
-                    continue;
-                }
-                toAdd.push_back(pair);
-            }
-
-            //merge results
-            render_mutex_.lock();
-            scan.ClearGeometry();
-            for (auto &p : toAdd) {
-                scan.Add(p.first, p.second);
-            }
-            frame_index = count;
-        }
         event_mutex_.lock();
         sprintf(pose_feedback, "");
         event_mutex_.unlock();
-
-        render_mutex_.unlock();
         binder_.Release();
+    }
+
+    void Reconstruction::FuseDataset(bool colours) {
+        struct timespec t0, t1;
+        clock_gettime(CLOCK_MONOTONIC, &t0);
+        int count = 0, width = 0, height = 0;
+        double cx = 0, cy = 0, fx = 0, fy = 0;
+        dataset->ReadState(count, width, height, cx, cy, fx, fy);
+        const parallax::Camera last{(float)fx, (float)fy, (float)cx, (float)cy};
+        scan->StartAgain();
+        for (int i = 0; i < count; i++) {
+            std::ostringstream ss;
+            ss << "CONVERT " << i + 1 << "/" << count + 1;
+            texturize.SetEvent(ss.str());
+            StoredFrame frame;
+            if (!frame.Read(dataset, i, last))
+                continue;
+            parallax::ColourImage colour;
+            std::unique_ptr<Image> image;
+            if (colours) {
+                image.reset(new Image(dataset->GetFileName(i, ".jpg")));
+                if ((image->GetWidth() == width) && (image->GetHeight() == height))
+                    colour = ColourOf(image.get(), frame.camera);
+                else
+                    Errors::Report("Undo frame image", i);   //unreadable: the depth still counts
+            }
+            scan->FuseAgain(frame.depth, colour, frame.pose);
+        }
+        std::vector<parallax::BlockMesh> all = scan->FinishAgain(count);
+        {
+            std::lock_guard<std::mutex> render_lock(render_mutex_);
+            scan->HideAll();
+            scan->Show(all);
+            frame_index = count - 1;
+        }
+        clock_gettime(CLOCK_MONOTONIC, &t1);
+        LOGI("%d frames fused again in %.1f s, map %.0f MB", count,
+             (t1.tv_sec - t0.tv_sec) + (t1.tv_nsec - t0.tv_nsec) * 1e-9, scan->MemoryBytes() / 1048576.0);
+    }
+
+    std::vector<Mesh> Reconstruction::ExportScan() {
+        std::vector<Mesh> output;
+        for (const auto& piece : scan->Pieces()) {
+            const parallax::Mesh joined = piece.second.Joined();
+            Mesh mesh;
+            mesh.vertices = joined.vertices;
+            for (const glm::u8vec4& c : joined.colours)
+                mesh.colors.push_back(File3d::CodeColor(glm::ivec3(c)));
+            for (const glm::uvec3& t : joined.triangles)
+                mesh.indices.insert(mesh.indices.end(), {t.x, t.y, t.z});
+            output.push_back(mesh);
+        }
+        return output;
     }
 }

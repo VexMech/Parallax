@@ -4,6 +4,7 @@
 #include <mutex>
 #include <string>
 
+#include <tango_3d_reconstruction_api.h>
 #include <data/dataset.h>
 #include <gl/opengl.h>
 
@@ -38,11 +39,6 @@ namespace oc {
         bool Init(std::string filename, bool verbose, bool ignoreConfig);
         /** Writes the textured mesh and destroys the context. False: error reported. */
         bool Process(std::string filename, bool verbose = true, bool poisson = false);
-        /** Colour calibration of the dataset state (the last frame), image scaled by 1/scale. */
-        Tango3DR_CameraCalibration GetCalibration(Dataset* dataset, int scale = 1);
-        void SetCalibration(Tango3DR_ReconstructionContext context, Dataset* dataset, int scale = 1);
-        /** Like SetCalibration, with frame `index`'s own intrinsics from its .tms if it has them. */
-        void SetCalibration(Tango3DR_ReconstructionContext context, Dataset* dataset, int index, int scale);
         void SetDistortion(bool on) { useDistortion = on; }
         void SetEvent(std::string value) { std::lock_guard<std::mutex> lock(event_mutex); event = std::move(value); }
         void SetTextureParams(int detail, int res, int count) { meshSimplification = detail, textureResolution = res; textureCount = count; }

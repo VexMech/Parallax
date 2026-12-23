@@ -261,109 +261,53 @@ namespace oc {
                (info.st_size >= (off_t)sizeof(uint32_t));
     }
 
-    Tango3DR_PointCloud Dataset::ReadPointCloud(int index) {
+    std::vector<glm::vec4> Dataset::ReadPointCloud(int index) {
         Flush();
-
-        Tango3DR_PointCloud t3dr_depth;
-        t3dr_depth.num_points = 0;
+        std::vector<glm::vec4> points;
         FILE* file = fopen(GetFileName(index, ".pcl").c_str(), "rb");
+        uint32_t count = 0;
+        struct stat info;
         if (!file) {
             //written last for a frame (reconstr.cc): a killed process can leave it out
             Errors::Report("dataset: frame without point cloud", index);
-        } else if (fread(&t3dr_depth.num_points, sizeof(uint32_t), 1, file) != 1) {
+            return points;
+        }
+        if ((fread(&count, sizeof(uint32_t), 1, file) != 1) || (fstat(fileno(file), &info) != 0)) {
             Errors::Report("dataset: empty point cloud file", index);
-            t3dr_depth.num_points = 0;
-        }
-
-#ifdef ANDROID
-        Tango3DR_PointCloud_init(t3dr_depth.num_points, &t3dr_depth);
-#else
-        t3dr_depth.points = new Tango3DR_Vector4[t3dr_depth.num_points];
-#endif
-        t3dr_depth.timestamp = 0; //not stored in the .pcl
-        if (file) {
-            size_t read = t3dr_depth.num_points == 0 ? 0 :
-                          fread(t3dr_depth.points, sizeof(Tango3DR_Vector4), t3dr_depth.num_points, file);
-            if (read != t3dr_depth.num_points) {
-                //keep only the points that were read, never uninitialised ones
+        } else {
+            points.resize(std::min((size_t)count, (size_t)info.st_size / sizeof(glm::vec4)));
+            points.resize(points.empty() ? 0 : fread(points.data(), sizeof(glm::vec4), points.size(), file));
+            if (points.size() != count)
                 Errors::Report("dataset: truncated point cloud", index);
-                t3dr_depth.num_points = (uint32_t)read;
-            }
-            fclose(file);
         }
-        return t3dr_depth;
+        fclose(file);
+        return points;
     }
 
-    void Dataset::WritePointCloud(int index, const Tango3DR_PointCloud& t3dr_depth) {
-        std::string bytes;
-        size_t points = sizeof(Tango3DR_Vector4) * t3dr_depth.num_points;
-        bytes.resize(sizeof(uint32_t) + points);
-        memcpy(&bytes[0], &t3dr_depth.num_points, sizeof(uint32_t));
-        if (points > 0)
-            memcpy(&bytes[sizeof(uint32_t)], t3dr_depth.points, points);
+    void Dataset::WritePointCloud(int index, const std::vector<glm::vec4>& points) {
+        const uint32_t count = (uint32_t)points.size();
+        std::string bytes((const char*)&count, sizeof(count));
+        bytes.append((const char*)points.data(), points.size() * sizeof(glm::vec4));
         WriteAsync(GetFileName(index, ".pcl"), std::move(bytes));
     }
 
-    std::vector<std::pair<GridIndex, Tango3DR_Mesh *> > Dataset::ReadPreview(int index, bool empty) {
+    std::string Dataset::ReadPreview(int index) {
         Flush();
+        std::string bytes;
         FILE* file = fopen(GetFileName(index, ".bin").c_str(), "rb");
-        std::vector<std::pair<GridIndex, Tango3DR_Mesh *>> output;
-        int count = 0;
-        if (!file) {
+        struct stat info;
+        if (!file || (fstat(fileno(file), &info) != 0)) {
             LOGE("Dataset: no preview file %d", index);
-            return output;
+        } else {
+            bytes.resize((size_t)info.st_size);
+            bytes.resize(bytes.empty() ? 0 : fread(&bytes[0], 1, bytes.size(), file));
         }
-        if (fread(&count, sizeof(int), 1, file) != 1)
-            count = 0;
-        for (int i = 0; i < count; i++) {
-            std::pair<GridIndex, Tango3DR_Mesh *> p;
-            fread(p.first.indices, sizeof(Tango3DR_GridIndex), 1, file);
-            output.push_back(p);
-        }
-        if (!empty) {
-            for (int i = 0; i < count; i++) {
-                uint32_t num_faces;
-                uint32_t num_vertices;
-                fread(&num_faces, sizeof(uint32_t), 1, file);
-                fread(&num_vertices, sizeof(uint32_t), 1, file);
-
-                Tango3DR_Mesh* mesh = new Tango3DR_Mesh();
-                mesh->num_faces = mesh->max_num_faces = num_faces;
-                mesh->num_vertices = mesh->max_num_vertices = num_vertices;
-                mesh->vertices = new Tango3DR_Vector3[num_vertices];
-                mesh->normals = new Tango3DR_Vector3[num_vertices];
-                mesh->colors = new Tango3DR_Color[num_vertices];
-                mesh->faces = new Tango3DR_Face[num_faces];
-
-                fread(mesh->vertices, sizeof(Tango3DR_Vector3), num_vertices, file);
-                fread(mesh->normals, sizeof(Tango3DR_Vector3), num_vertices, file);
-                fread(mesh->colors, sizeof(Tango3DR_Color), num_vertices, file);
-                fread(mesh->faces, sizeof(Tango3DR_Face), num_faces, file);
-                output[i].second = mesh;
-            }
-        }
-        return output;
+        if (file)
+            fclose(file);
+        return bytes;
     }
 
-    void Dataset::WritePreview(int index, const std::vector<std::pair<GridIndex, Tango3DR_Mesh *>>& preview) {
-        // serialised now: the meshes belong to TangoScan, which replaces them later
-        std::string bytes;
-        auto append = [&bytes](const void* data, size_t size) {
-            if (size > 0) bytes.append(static_cast<const char*>(data), size);
-        };
-        int count = preview.size();
-        append(&count, sizeof(int));
-        for (const std::pair<GridIndex, Tango3DR_Mesh *>& p : preview) {
-            append(p.first.indices, sizeof(Tango3DR_GridIndex));
-        }
-        for (const std::pair<GridIndex, Tango3DR_Mesh *>& p : preview) {
-            append(&p.second->num_faces, sizeof(uint32_t));
-            append(&p.second->num_vertices, sizeof(uint32_t));
-            append(p.second->vertices, sizeof(Tango3DR_Vector3) * p.second->num_vertices);
-            append(p.second->normals, sizeof(Tango3DR_Vector3) * p.second->num_vertices);
-            append(p.second->colors, sizeof(Tango3DR_Color) * p.second->num_vertices);
-            append(p.second->faces, sizeof(Tango3DR_Face) * p.second->num_faces);
-        }
-        WriteAsync(GetFileName(index, ".bin"), std::move(bytes));
+    void Dataset::WritePreview(int index, std::string preview) {
+        WriteAsync(GetFileName(index, ".bin"), std::move(preview));
     }
 }

@@ -4,9 +4,12 @@
 // eval_parallax --dataset DIR --out PREFIX [--res 0.015] [--trunc-m 0 (automatic)] [--max-weight 20]
 //               [--sure-depth 0] [--align 1] [--min-piece-area 0.005] [--live 1] [--threaded 1] [--colour-scale 1] [--repeat 1]
 //               [--hold-out 0 --hold-gap 1] [--load 0] [--no-mesh-files 1]
+//               [--app 1] [--frames 0 (all)] [--undo 1] [--noise 9] [--clear-space 1] [--max-blocks 40000]
 // --align 1: fuse all frames twice, the second time with their depth aligned to the first model. The app's
 // rebuild after a scan is: --res 0.02 --sure-depth 1 --align 1 --min-piece-area 0.02
 // --live 1: after every frame, re-mesh the changed blocks (timed), as the preview will.
+// --app 1: the live scan of the app (engine/live.h) with its default settings; writes PREFIX.live.obj, the mesh on the
+// screen at the end, and the size of the previews. --undo 1 then goes one frame back and times what the app does.
 // --threaded 1: re-mesh on a second thread while the next frames are fused.
 // --load N: N more threads keep the processor busy meanwhile.
 // --colour-scale 3: colour image reduced as the app does live.
@@ -20,6 +23,7 @@
 
 #include "common.h"
 #include "engine.h"
+#include "live.h"
 
 using namespace eval;
 
@@ -63,6 +67,141 @@ static bool readJpeg(const std::string& path, Rgb& out) {
     return true;
 }
 
+struct Input {
+    bool ok = false;
+    parallax::Camera camera;
+    glm::mat4 pose;
+    parallax::DepthMap depth;
+    Rgb image;
+    parallax::ColourImage colour;
+    double jpeg_ms = 0, points_ms = 0;
+};
+
+static Input readInput(const Dataset& ds, int i, const parallax::Camera& last, int width, int height) {
+    Input in;
+    Mat4 pose;
+    if (!ds.HasPose(i) || !ds.HasPointCloud(i) || !ds.ReadColorPose(i, pose)) return in;
+    in.ok = true;
+    for (int c = 0; c < 4; ++c) for (int r = 0; r < 4; ++r) in.pose[c][r] = pose.m[c][r];
+    in.camera = last;
+    const FrameInfo info = ds.ReadFrameInfo(i);
+    if (info.count == 6) in.camera = {(float)info.v[4], (float)info.v[5], (float)info.v[2], (float)info.v[3]};
+    const std::vector<Point> pts = ds.ReadPointCloud(i);
+    Clock t0;
+    in.depth = parallax::DepthFromPoints((const glm::vec4*)pts.data(), pts.size(), in.camera);
+    in.points_ms = t0.ms();
+    Clock t1;
+    if (readJpeg(ds.FileName(i, ".jpg"), in.image) && in.image.width == width && in.image.height == height) {
+        in.colour.camera = in.camera;
+        in.colour.data = in.image.data.data();
+        in.colour.width = width;
+        in.colour.height = height;
+        in.colour.stride = width * 3;
+        in.colour.extend = true;
+    }
+    in.jpeg_ms = t1.ms();
+    return in;
+}
+
+static void writeScreen(const parallax::LiveScan& scan, const std::string& path, double yaw) {
+    const ExportFrame exportFrame(yaw);
+    MeshOut m;
+    for (const auto& p : scan.Pieces()) {
+        const parallax::Mesh mesh = p.second.Joined();
+        const unsigned first = (unsigned)(m.v.size() / 3);
+        for (size_t i = 0; i < mesh.vertices.size(); ++i) {
+            const double w[3] = {mesh.vertices[i].x, mesh.vertices[i].y, mesh.vertices[i].z};
+            double e[3];
+            exportFrame.apply(w, e);
+            for (double x : e) m.v.push_back((float)x);
+            for (int k = 0; k < 3; ++k) m.c.push_back(mesh.colours[i][k]);
+        }
+        for (const glm::uvec3& t : mesh.triangles) m.triangle(first + t.x, first + t.y, first + t.z);
+    }
+    m.writeObj(path);
+}
+
+static size_t screenTriangles(const parallax::LiveScan& scan) {
+    size_t n = 0;
+    for (const auto& p : scan.Pieces()) for (const parallax::Mesh& m : p.second.blocks) n += m.triangles.size();
+    return n;
+}
+
+// What the app does while scanning and for Undo, without its files and its screen.
+static int liveApp(Dataset& ds, const std::string& out, const parallax::Settings& settings, int count, int width, int height,
+                   const parallax::Camera& last, bool undo) {
+    parallax::LiveScan scan(settings);
+    std::vector<double> fuse_ms, pack_ms, show_ms, preview_kb, pieces, late_ms;
+    std::vector<std::string> previews;
+    int kept = 0;
+    double most_mb = 0;
+    for (int i = 0; i < count; ++i) {
+        const Input in = readInput(ds, i, last, width, height);
+        if (!in.ok) continue;
+        Clock t0;
+        std::vector<parallax::BlockMesh> changes = scan.Fuse(in.depth, in.colour, in.pose);
+        const double fuse = t0.ms() + in.points_ms;
+        if (changes.empty()) continue;
+        Clock t1;
+        previews.push_back(parallax::LiveScan::Pack(changes));
+        scan.Remember(kept++, changes);
+        pack_ms.push_back(t1.ms());
+        const uint64_t version = scan.Version();
+        Clock t2;
+        scan.Show(changes);
+        show_ms.push_back(t2.ms());
+        size_t uploads = 0;
+        for (const auto& p : scan.Pieces()) uploads += p.second.version > version;
+        pieces.push_back((double)uploads);
+        fuse_ms.push_back(fuse);
+        if (i >= count * 3 / 4) late_ms.push_back(fuse);
+        preview_kb.push_back(previews.back().size() / 1024.0);
+        most_mb = std::max(most_mb, scan.MemoryBytes() / 1048576.0);
+    }
+    writeScreen(scan, out + ".live.obj", ds.ReadYaw());
+    Json j;
+    j.num("res", settings.voxel); j.num("frames", count); j.num("kept", kept);
+    j.num("pieces", (double)scan.Pieces().size()); j.num("triangles", (double)screenTriangles(scan)); j.num("map_mb", most_mb);
+    j.stats("fuse_mesh_ms", fuse_ms); j.stats("late_fuse_mesh_ms", late_ms); j.stats("pack_ms", pack_ms); j.stats("show_ms", show_ms);
+    j.stats("preview_kb", preview_kb); j.stats("changed_pieces", pieces);
+    double all_kb = 0;
+    for (double x : preview_kb) all_kb += x;
+    j.num("previews_mb", all_kb / 1024);
+    if (undo) {
+        Clock t0;
+        std::vector<parallax::BlockMesh> changes = scan.LookBack(kept - 11, [&](int f) { return previews[f]; });
+        j.num("look_back_10_ms", t0.ms());
+        scan.Show(changes);
+        Clock t1;
+        changes = scan.LookBack(-1, [&](int f) { return previews[f]; });
+        scan.Show(changes);
+        changes = scan.LookBack(kept / 2, [&](int f) { return previews[f]; });
+        j.num("look_back_half_ms", t1.ms());
+        const size_t before = (scan.Show(changes), screenTriangles(scan));
+        double jpeg = 0, points = 0, fuse = 0;
+        Clock t2;
+        scan.StartAgain();
+        for (int i = 0; i <= kept / 2; ++i) {
+            const Input in = readInput(ds, i, last, width, height);
+            jpeg += in.jpeg_ms;
+            points += in.points_ms;
+            Clock t3;
+            if (in.ok) scan.FuseAgain(in.depth, in.colour, in.pose);
+            fuse += t3.ms();
+        }
+        Clock t4;
+        std::vector<parallax::BlockMesh> all = scan.FinishAgain(kept / 2 + 1);
+        j.num("undo_finish_ms", t4.ms());
+        scan.HideAll();
+        scan.Show(all);
+        j.num("undo_frames", kept / 2 + 1); j.num("undo_s", t2.ms() / 1000); j.num("undo_jpeg_s", jpeg / 1000);
+        j.num("undo_fuse_s", fuse / 1000); j.num("undo_points_s", points / 1000);
+        j.num("triangles_before_undo", (double)before); j.num("triangles_after_undo", (double)screenTriangles(scan));
+    }
+    j.write(out + ".live.json");
+    return 0;
+}
+
 static Rgb reduce(const Rgb& in, int s) {
     if (s <= 1) return in;
     Rgb out;
@@ -95,6 +234,14 @@ int main(int argc, char** argv) {
     settings.max_weight = (float)num("max-weight", settings.max_weight);
     settings.max_depth = (float)num("far", 7);
     settings.sure_depth = (float)num("sure-depth", 0);
+    settings.clear_space = num("clear-space", 1) != 0;
+    settings.min_piece_vertices = (int)num("noise", num("app", 0) ? 9 : 1);
+    settings.max_blocks = (size_t)num("max-blocks", num("app", 0) ? 40000 : 0);
+    if (num("frames", 0) > 0) count = std::min(count, (int)num("frames", 0));
+    if (num("app", 0)) {
+        settings.max_depth = (float)num("far", 4);
+        return liveApp(ds, out, settings, count, width, height, {(float)fx0, (float)fy0, (float)cx0, (float)cy0}, num("undo", 0) != 0);
+    }
     parallax::Engine engine(settings);
 
     const bool live = num("live", 0) != 0, threaded = num("threaded", 0) != 0;

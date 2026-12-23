@@ -49,7 +49,6 @@ LOCAL_SRC_FILES := ../../../../../common/arcore/arcore.cc \
                    ../../../../../common/postproc/rebuild_jni.cc \
                    ../../../../../common/postproc/texturize.cc \
                    ../../../../../common/tango/retango.cc \
-                   ../../../../../common/tango/scan.cc \
                    ../../../../../common/tango/texturize.cc \
                    ../../../../../common/thread/reconstr.cc \
                    ../../../../../common/thread/scene.cc \
@@ -57,6 +56,7 @@ LOCAL_SRC_FILES := ../../../../../common/arcore/arcore.cc \
                    ../../../../../engine/align.cc \
                    ../../../../../engine/depth_points.cc \
                    ../../../../../engine/engine.cc \
+                   ../../../../../engine/live.cc \
                    ../../../../../engine/mesh.cc \
                    app.cc \
                    renderer.cc

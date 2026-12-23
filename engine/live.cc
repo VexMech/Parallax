@@ -4,6 +4,7 @@
 #include "live.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cstring>
 #include <map>
 
@@ -11,6 +12,7 @@ namespace parallax {
 
 namespace {
 const glm::u8vec4 kNoColour(200, 200, 200, 255);
+std::atomic<uint64_t> last_version{0};
 
 void Complete(std::vector<BlockMesh>& meshes) {
     for (BlockMesh& b : meshes)
@@ -144,6 +146,17 @@ std::vector<BlockMesh> LiveScan::FinishAgain(int frames) {
     return all;
 }
 
+void LiveScan::Clear() {
+    StartAgain();
+    past_.clear();
+    HideAll();
+}
+
+void LiveScan::HideAll() {
+    pieces_.clear();
+    version_ = ++last_version;
+}
+
 void LiveScan::Show(std::vector<BlockMesh>& changes) {
     for (BlockMesh& b : changes) {
         const BlockIndex index = b.block >> 1;  // rounds down, also below zero
@@ -155,7 +168,7 @@ void LiveScan::Show(std::vector<BlockMesh>& changes) {
         }
         Piece& piece = it->second;
         std::swap(piece.blocks[part.x + 2 * part.y + 4 * part.z], b.mesh);
-        piece.version = ++version_;
+        piece.version = version_ = ++last_version;
         if (std::all_of(piece.blocks, piece.blocks + 8, [](const Mesh& m) { return m.triangles.empty(); })) pieces_.erase(it);
     }
 }

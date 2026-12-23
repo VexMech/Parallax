@@ -476,42 +476,6 @@ namespace oc {
         }
     }
 
-    void TangoTexturize::SetCalibration(Tango3DR_ReconstructionContext context, Dataset* dataset, int scale) {
-        Tango3DR_CameraCalibration camera = GetCalibration(dataset, scale);
-        Tango3DR_ReconstructionContext_setColorCalibration(context, &camera);
-    }
-
-    void TangoTexturize::SetCalibration(Tango3DR_ReconstructionContext context, Dataset* dataset, int index, int scale) {
-        Tango3DR_CameraCalibration camera = GetCalibration(dataset, scale);
-        //this frame's intrinsics (full-size pixels, step 2+): autofocus moves them during
-        //a scan; datasets without them keep the state calibration (the last frame's)
-        double info[6];
-        if (dataset->ReadFrameInfo(index, info) == 6) {
-            camera.cx = info[2] / (double)scale;
-            camera.cy = info[3] / (double)scale;
-            camera.fx = info[4] / (double)scale;
-            camera.fy = info[5] / (double)scale;
-        }
-        Tango3DR_ReconstructionContext_setColorCalibration(context, &camera);
-    }
-
-    Tango3DR_CameraCalibration TangoTexturize::GetCalibration(Dataset* dataset, int scale) {
-        Tango3DR_CameraCalibration camera;
-
-        std::vector<float> distortion = dataset->ReadDistortion();
-        ApplyDistortion(camera, distortion);
-
-        int t, w, h;
-        dataset->ReadState(t, w, h, camera.cx, camera.cy, camera.fx, camera.fy);
-        camera.width = w / scale;
-        camera.height = h / scale;
-        camera.cx /= (float)scale;
-        camera.cy /= (float)scale;
-        camera.fx /= (float)scale;
-        camera.fy /= (float)scale;
-        return camera;
-    }
-
     void TangoTexturize::ScaleMesh(Tango3DR_Mesh *mesh, float s) {
         for (unsigned int i = 0; i < mesh->num_vertices; i++) {
             mesh->vertices[i][0] *= s;

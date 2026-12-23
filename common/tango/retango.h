@@ -1,7 +1,7 @@
 #ifndef TANGO_RETANGO_H
 #define TANGO_RETANGO_H
 
-#include <tango_3d_reconstruction_api.h>
+#include <engine.h>
 #include "data/file3d.h"
 #include "gl/opengl.h"
 
@@ -32,15 +32,18 @@ namespace oc {
         glm::vec3 b3d;
     };
 
+    /** The outlines of the holes and borders of a mesh given in blocks, open ones joined to their nearest neighbour. */
+    std::vector<Component> FindHoles(const std::vector<parallax::BlockMesh>& blocks);
+
+    /** Adds estimated points where a phone without a depth image (Huawei AR Engine) measured none. */
     class Retango {
     public:
         Retango();
         ~Retango();
         void ADD(std::vector<Component> components, glm::mat4 pose, bool extraEstimators = true);
         void ADD(std::vector<glm::vec4>& p, glm::mat4 pose, Image* img);
-        std::string DBG();
-        std::vector<glm::vec4> GET() { return merged; }
-        Tango3DR_PointCloud* PCL(double timestamp);
+        /** The points of the last ADD with the estimated ones, in the camera frame. */
+        const std::vector<glm::vec4>& Points() { return output; }
         void RES(float value);
         void UPD(Image* img, glm::mat4 pose, bool extraEstimators = true);
         static glm::vec3 Vec4ToVec3(glm::vec4 v) { return glm::vec3(v.x, v.y, v.z); }
@@ -62,7 +65,6 @@ namespace oc {
         std::vector<glm::vec4> converted;
         std::vector<glm::vec4> estimated;
         std::vector<glm::vec3> input;
-        std::vector<glm::vec4> merged;
         std::vector<glm::vec4> output;
 
         //masks
@@ -75,16 +77,6 @@ namespace oc {
         float minDff;
         float maxDst;
         float resolution;
-
-        //profiling
-        int sorting;
-        int estimating;
-        int adding;
-        int filling;
-        int masking;
-        int pairing;
-        int triangling;
-        int walling;
     };
 }
 #endif

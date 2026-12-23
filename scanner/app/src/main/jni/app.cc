@@ -88,7 +88,7 @@ namespace oc {
         clock_gettime(CLOCK_MONOTONIC, &draw_t0);
 
         //ArSession_update waits for the next camera frame (up to 33 ms): do it before
-        //render_mutex_, which the frame worker needs to merge its blocks into the scan
+        //render_mutex_, which the frame worker needs to show its changes of the scan
         bool arProcessed = false;
         if (ar) {
             std::lock_guard<std::mutex> ar_lock(ar_mutex_);
@@ -430,7 +430,7 @@ namespace oc {
 
     void App::LogDrawStats(const struct timespec& t0) {
         //once per second (logcat tag 3DScanDraw): frames drawn, CPU time in OnDrawFrame,
-        //scan blocks drawn per frame, GPU buffer uploads (review P1)
+        //scan pieces drawn per frame, GPU buffer uploads (review P1)
         struct timespec t1;
         clock_gettime(CLOCK_MONOTONIC, &t1);
         double ms = (t1.tv_sec - t0.tv_sec) * 1e3 + (t1.tv_nsec - t0.tv_nsec) * 1e-6;
@@ -462,27 +462,27 @@ namespace oc {
 
     bool App::OnDrawScan(glm::vec3 pos, bool zoomable) {
         bool output = !reconstruction.scene.static_meshes_.empty();
-        float step = reconstruction.scan.Resolution() * 16.0f;
-        float limit = 2 * glm::min(reconstruction.scan.Resolution(), 0.03f) * 100.0f;
-        if (reconstruction.scan.Resolution() > 0.05f) {
+        const parallax::LiveScan& scan = *reconstruction.scan;
+        float step = scan.Voxel() * 16.0f;
+        float limit = 2 * glm::min(scan.Voxel(), 0.03f) * 100.0f;
+        if (scan.Voxel() > 0.05f) {
             limit = 10000;
         }
         GLSL::CurrentShader()->UniformFloat("u_uniformBegin", limit - step - step);
         GLSL::CurrentShader()->UniformFloat("u_uniformFactor", 1.0f / step);
         GLSL::CurrentShader()->UniformVec3("u_uniformCamera", pos.x, pos.y, pos.z);
-        blocks.Prune(reconstruction.scan);
-        for (const std::pair<const GridIndex, Tango3DR_Mesh*>& s : reconstruction.scan.Data()) {
+        blocks.Prune(scan);
+        for (const auto& s : scan.Pieces()) {
             bool ok = true;
             for (int i = 0; i < 3; i++) {
-                if (abs(pos[i] - s.first.indices[i] * step) > limit) {
+                if (abs(pos[i] - s.first[i] * step) > limit) {
                     ok = false;
                     break;
                 }
             }
             if (ok && (!reconstruction.lost || zoomable)) {
-                //from the block's VBO/IBO, uploaded only when the block changed (P1)
-                blocks.Draw(s.first, reconstruction.scan.Version(s.first), s.second,
-                            reconstruction.scene.renderer);
+                //from the piece's VBO/IBO, uploaded only when the piece changed (P1)
+                blocks.Draw(s.first, s.second, reconstruction.scene.renderer);
                 output = true;
             }
         }
@@ -504,8 +504,8 @@ namespace oc {
             ar->Clear();
         }
         dropPending_ = true;
-        reconstruction.frame_index = 0;
-        reconstruction.scan.Clear();
+        reconstruction.frame_index = -1;
+        reconstruction.scan->Clear();
         reconstruction.request_newprojection = true;
         reconstruction.texturize.Clear(reconstruction.dataset);
         for (Mesh& m : reconstruction.scene.static_meshes_)
@@ -520,8 +520,8 @@ namespace oc {
         reconstruction.binder_.Release();
     }
 
-    void App::OnUndoButtonClicked(bool fromUser, bool texturize) {
-        reconstruction.Undo(fromUser, texturize);
+    void App::OnUndoButtonClicked(bool fromUser, bool colours) {
+        reconstruction.Undo(fromUser, colours);
     }
 
     void App::OnUndoPreviewUpdate(int frames) {
@@ -555,7 +555,7 @@ namespace oc {
             glm::vec3 p, v;
 
             //export pointcloud
-            std::vector<Mesh> mesh = reconstruction.scan.Export();
+            std::vector<Mesh> mesh = reconstruction.ExportScan();
             for (Mesh& m : mesh) {
                 for (unsigned int i = 0; i < m.vertices.size(); i++) {
                     p = m.vertices[i];
@@ -665,7 +665,7 @@ namespace oc {
 
             reconstruction.lost = false;
             sprintf(reconstruction.pose_feedback, "");
-            for (Mesh& m : reconstruction.scan.Export()) {
+            for (Mesh& m : reconstruction.ExportScan()) {
                 m.Reindex();
                 m.GenerateFaceNormals();
                 reconstruction.scene.static_meshes_.push_back(m);
@@ -679,7 +679,7 @@ namespace oc {
                 ar->Clear();
             }
             dropPending_ = true;
-            reconstruction.scan.Clear();
+            reconstruction.scan->Clear();
             for (Mesh& m : reconstruction.scene.static_meshes_)
                 m.Destroy();
             reconstruction.scene.static_meshes_.clear();
@@ -738,7 +738,7 @@ namespace oc {
         if (reconstruction.dataset) reconstruction.dataset->Flush(); //postproc/texturize.cc reads dataset files directly
         reconstruction.render_mutex_.lock();
         reconstruction.lost = false;
-        reconstruction.scan.Clear();
+        reconstruction.scan->Clear();
         //a failed Tango3DR call has been reported (Errors): give the locks back and stop
         auto fail = [this]() {
             reconstruction.render_mutex_.unlock();
@@ -1040,7 +1040,7 @@ namespace oc {
 
     int App::GetScanSize() {
         reconstruction.render_mutex_.lock();
-        int size = reconstruction.scan.Data().size();
+        int size = reconstruction.scan->Pieces().size();
         reconstruction.render_mutex_.unlock();
         return size;
     }

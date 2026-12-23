@@ -27,7 +27,7 @@ namespace oc {
         bool OnDrawScan(glm::vec3 pos, bool zoomable);
         void OnToggleButtonClicked(bool t3dr_is_running);
         void OnClearButtonClicked();
-        void OnUndoButtonClicked(bool fromUser, bool texturize);
+        void OnUndoButtonClicked(bool fromUser, bool colours);
         void OnUndoPreviewUpdate(int frames);
         void OnPause();
 
@@ -104,7 +104,7 @@ namespace oc {
         Reconstruction reconstruction;
         Effector editor;
         Selector selector;
-        BlockBuffers blocks;   // GPU buffers of the scan's blocks (GL thread)
+        BlockBuffers blocks;   // GPU buffers of the scan's pieces (GL thread)
         std::vector<EditorBackup> backups;
         //status
         bool gyro, oriented;

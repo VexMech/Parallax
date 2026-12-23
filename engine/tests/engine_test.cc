@@ -744,6 +744,10 @@ static void TestStoredChanges() {
     size_t newer = 0;
     for (const auto& p : scan.Pieces()) newer += p.second.version != versions[std::make_tuple(p.first.x, p.first.y, p.first.z)];
     CHECK(newer > 0);
+
+    const uint64_t version = scan.Version();
+    scan.Clear();
+    CHECK(scan.Pieces().empty() && scan.MemoryBytes() == 0 && scan.Version() != version);
 }
 
 int main() {

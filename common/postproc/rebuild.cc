@@ -7,7 +7,6 @@
 #include <time.h>
 
 #include <engine.h>
-#include <thread/errors.h>
 #include <thread/reconstr.h>
 
 namespace oc {
@@ -25,27 +24,18 @@ namespace oc {
             ml::AiFrame ai;   // intrinsics and pose; its points only for AI depth
         };
 
-        // Leaves out the same frames as Reconstruction::Undo and uses the same intrinsics.
         Frame Load(Dataset* dataset, int index, const ml::AiFrame& state) {
             Frame frame;
-            if (!dataset->HasPose(index) || !dataset->HasPointCloud(index)) {
-                Errors::Report("rebuild: frame without pose or points", index);
-                return frame;
-            }
-            frame.ok = true;
             frame.ai = state;
-            double info[6];
-            if (dataset->ReadFrameInfo(index, info) == 6) {
-                frame.ai.cx = (float)info[2];
-                frame.ai.cy = (float)info[3];
-                frame.ai.fx = (float)info[4];
-                frame.ai.fy = (float)info[5];
-            }
-            frame.ai.pose = dataset->ReadPose(index)[COLOR_CAMERA];
-            Tango3DR_PointCloud points = dataset->ReadPointCloud(index);
-            frame.depth = parallax::DepthFromPoints((const glm::vec4*)points.points, points.num_points,
-                                                    {frame.ai.fx, frame.ai.fy, frame.ai.cx, frame.ai.cy});
-            Tango3DR_PointCloud_destroy(&points);
+            StoredFrame stored;
+            frame.ok = stored.Read(dataset, index, {state.fx, state.fy, state.cx, state.cy});
+            if (!frame.ok) return frame;
+            frame.ai.cx = stored.camera.cx;
+            frame.ai.cy = stored.camera.cy;
+            frame.ai.fx = stored.camera.fx;
+            frame.ai.fy = stored.camera.fy;
+            frame.ai.pose = stored.pose;
+            frame.depth = std::move(stored.depth);
             return frame;
         }
 

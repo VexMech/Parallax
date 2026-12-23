@@ -97,8 +97,8 @@ void Depthmap::FromPCL(Dataset* dataset, int poseIndex, bool fillHoles)
     LOGI("Reading %s", filename.c_str());
     FILE* file = fopen(filename.c_str(), "rb");
     fread(&size, sizeof(int), 1, file);
-    Tango3DR_Vector4* points = new Tango3DR_Vector4[size];
-    fread(points, sizeof(Tango3DR_Vector4), size, file);
+    glm::vec4* points = new glm::vec4[size];
+    fread(points, sizeof(glm::vec4), size, file);
     fclose(file);
 
     //get matrices

@@ -2,12 +2,13 @@
 #define THREAD_RECONSTRUCTION_H
 
 #include <atomic>
+#include <memory>
 #include <mutex>
 
 #include <data/dataset.h>
 #include <editor/selector.h>
+#include <live.h>
 #include <tango/retango.h>
-#include <tango/scan.h>
 #include <tango/texturize.h>
 #include <thread/errors.h>
 #include <thread/scene.h>
@@ -18,6 +19,16 @@
 #include <opencv2/imgcodecs.hpp>
 
 namespace oc {
+
+    /** One frame of a dataset, as the engine needs it. */
+    struct StoredFrame {
+        parallax::Camera camera;    // of the colour image, whose pose the depth shares
+        glm::mat4 pose;             // camera to world
+        parallax::DepthMap depth;
+        /** False: the frame has no pose or no points (the process was killed while writing them).
+         *  `last` is the camera of the dataset's state, for datasets without one for each frame. */
+        bool Read(Dataset* dataset, int index, const parallax::Camera& last);
+    };
 
     class Reconstruction {
     public:
@@ -32,9 +43,12 @@ namespace oc {
         void AddPoses();
         CVDescription DetectFeatures(Image* frame);
         double GetAccuracy(std::vector<cv::DMatch>& matches, Reconstruction::CVDescription& a, Reconstruction::CVDescription& b);
-        Tango3DR_CameraCalibration GetCalibration(int scale);
+        /** The live mesh as a model, one part for each piece. Call with render_mutex_ taken. */
+        std::vector<Mesh> ExportScan();
+        Tango3DR_CameraCalibration GetCalibration();
         std::string GetEvent();
         bool InitTexturing(std::string input, bool fast);
+        /** Shows the scan as it was that many frames earlier (negative) or later. */
         void PreviewChange(int frames);
         void RenderGL(glm::mat4 matrix);
         /** GL thread: creates the pose-correction renderer (w x h render target). False if
@@ -48,17 +62,22 @@ namespace oc {
         void Start(ReconstructionThread thread);
         /** Body of a frame job, on the worker thread. Gives binder_ back. */
         void RunJob(ReconstructionThread thread);
-        void Undo(bool fromUser, bool applyTextures);
+        /** Fuses the frames of the dataset again. fromUser: leaves out the frames after the one shown
+         *  (PreviewChange), for good. Without colours the mesh is grey, which is faster. */
+        void Undo(bool fromUser, bool colours);
+
+    private:
+        void FuseDataset(bool colours);
 
     public:
         //objects
         Dataset* dataset;
         Retango depth;
         Scene scene;
-        TangoScan scan;
+        std::unique_ptr<parallax::LiveScan> scan;   // never null; what needs which lock: live.h
         TangoTexturize texturize;
         //synchronisation
-        // binder_: the right to use the frame_* fields, the Tango3DR context and the
+        // binder_: the right to use the frame_* fields, the scan's voxel map and the
         // dataset. Taken by the GL thread for a frame and given back by the worker
         // (see FrameToken); everybody else takes and gives it back on one thread.
         // Lock order: binder_, then render_mutex_, then event_mutex_ (then
@@ -98,9 +117,8 @@ namespace oc {
         float request_distance;
         bool request_newprojection;
         std::vector<glm::mat4> request_matrix;
-        //scan preview
-        long frame_index;
-        std::unordered_map<GridIndex, int, GridIndexHasher> preview_start;
+        //the last frame of the scan that is on the screen, -1: none
+        int frame_index = -1;
     };
 }
 #endif

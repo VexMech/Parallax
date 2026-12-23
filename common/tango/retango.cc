@@ -1,22 +1,104 @@
 #include "tango/retango.h"
 
-#include <ctime>
+#include <map>
+#include <set>
 #include <delaunay.h>
 
 namespace oc {
+
+    namespace {
+        std::string Key(const glm::vec4& v) { return Mesh::Vector2key(Retango::Vec4ToVec3(v)); }
+
+        // The edges that only one triangle uses, by the keys of their ends.
+        std::map<std::string, Edge> OpenEdges(const std::vector<parallax::BlockMesh>& blocks) {
+            std::map<std::string, Edge> output;
+            for (const parallax::BlockMesh& block : blocks) {
+                //in the block
+                const parallax::Mesh& mesh = block.mesh;
+                std::set<std::pair<uint32_t, uint32_t> > open;
+                for (const glm::uvec3& t : mesh.triangles) {
+                    for (int i = 0; i < 3; i++) {
+                        const uint32_t a = t[i], b = t[(i + 1) % 3];
+                        if (!open.erase({a, b}) && !open.erase({b, a}))
+                            open.insert({a, b});
+                    }
+                }
+
+                //with the other blocks
+                for (const std::pair<uint32_t, uint32_t>& o : open) {
+                    Edge e;
+                    e.point[0] = glm::vec4(mesh.vertices[o.first], 1);
+                    e.point[1] = glm::vec4(mesh.vertices[o.second], 1);
+                    const std::string a = Key(e.point[0]), b = Key(e.point[1]);
+                    if (!output.erase(a + " ^ " + b) && !output.erase(b + " ^ " + a))
+                        output[a + " ^ " + b] = e;
+                }
+            }
+            return output;
+        }
+    }
+
+    std::vector<Component> FindHoles(const std::vector<parallax::BlockMesh>& blocks) {
+        std::vector<Component> components;
+        std::map<std::string, Edge> edges = OpenEdges(blocks);
+
+        //chains of edges
+        std::map<std::string, std::string> point2edge;
+        for (const auto& e : edges)
+            point2edge[Key(e.second.point[0])] = e.first;
+        while (!edges.empty()) {
+            Component c;
+            std::string key = edges.begin()->first;
+            for (auto it = edges.find(key); it != edges.end(); it = edges.find(key)) {
+                c.edges.push_back(it->second);
+                key = point2edge[Key(it->second.point[1])];
+                edges.erase(it);
+            }
+            c.closed = glm::distance(c.edges.front().point[0], c.edges.back().point[1]) < 0.01f;
+            c.valid = true;
+            components.push_back(c);
+        }
+
+        //join the open ones
+        for (int i = 0; i < (int)components.size(); i++) {
+            if (components[i].closed || !components[i].valid)
+                continue;
+
+            while (true) {
+                int index = -1;
+                glm::vec4 point = components[i].edges[components[i].edges.size() - 1].point[1];
+                float min = glm::distance(point, components[i].edges[0].point[0]);
+                for (int j = components.size() - 1; j > i; j--) {
+                    if (components[j].closed || !components[j].valid)
+                        continue;
+                    float distance = glm::distance(point, components[j].edges[0].point[0]);
+                    if (min > distance) {
+                        min = distance;
+                        index = j;
+                    }
+                }
+
+                if (index >= 0) {
+                    components[index].valid = false;
+                    std::vector<Edge>::const_iterator iter = components[i].edges.end();
+                    components[i].edges.insert(iter, components[index].edges.begin(), components[index].edges.end());
+                    if (glm::distance(components[i].edges[0].point[0], components[i].edges[components[i].edges.size() - 1].point[1]) < 0.01f) {
+                        components[i].closed = true;
+                        break;
+                    }
+                } else {
+                    components[i].closed = true;
+                    break;
+                }
+            }
+        }
+        return components;
+    }
 
     Retango::Retango() : finished(0), mask(0), rgb(0) {
         minDff = 0.1f;
         maxDst = 0.25f;
         resolution = 0.04f;
-
-        sorting = 0;
-        estimating = 0;
-        adding = 0;
-        filling = 0;
-        masking = 0;
-        pairing = 0;
-        walling = 0;
     }
 
     Retango::~Retango() {
@@ -31,7 +113,6 @@ namespace oc {
         if (components.empty())
             return;
 
-        clock_t step0 = clock();
         Component longest;
         std::sort(components.begin(), components.end(), Comparator());
         longest = components[0];
@@ -39,7 +120,6 @@ namespace oc {
             return;
 
         //estimate walls
-        clock_t step1 = clock();
         bool inc = false;
         float last = 99999;
         std::vector<glm::vec4> top[2];
@@ -59,7 +139,6 @@ namespace oc {
         }
 
         //add walls
-        clock_t step2 = clock();
         glm::mat4 world2camera = glm::inverse(pose);
         if (extraEstimators) {
             for (std::vector<glm::vec4> &k : top) {
@@ -84,7 +163,6 @@ namespace oc {
         }
 
         //fill holes
-        clock_t step3 = clock();
         for (int i = 1; i < components.size(); i++) {
             if (!components[i].valid || (components[i].edges.size() < 2))
                 continue;
@@ -120,29 +198,19 @@ namespace oc {
                 AddVoxel((center + e1.point[1]) * 0.5f, world2camera);
             }
         }
-        clock_t step4 = clock();
-
-        //profiling
-        sorting = int(step1 - step0) / 1000;
-        estimating = int(step2 - step1) / 1000;
-        adding = int(step3 - step2) / 1000;
-        filling = int(step4 - step3) / 1000;
     }
 
     void Retango::ADD(std::vector<glm::vec4>& p, glm::mat4 pose, Image* img) {
         glm::mat4 world2camera = glm::inverse(pose);
         input.clear();
-        merged.clear();
         output.clear();
         for (glm::vec4& v : p) {
             input.emplace_back(v.x, v.y, v.z);
-            merged.push_back(v);
             glm::vec4 point = world2camera * glm::vec4(v.x, v.y, v.z, 1.0f);
             point.w = v.w;
             output.push_back(point);
         }
         for (glm::vec4& v : estimated) {
-            merged.push_back(v);
             glm::vec4 point = world2camera * glm::vec4(v.x, v.y, v.z, 1.0f);
             point.w = v.w;
             output.push_back(point);
@@ -150,81 +218,15 @@ namespace oc {
         UpdateCaches(img, pose);
     }
 
-    std::string Retango::DBG() {
-        std::string output = "";
-        char buffer[4096];
-        if (masking > 10) {
-            sprintf(buffer, "Masking frame: %dms\n", masking);
-            output += buffer;
-        }
-        if (pairing > 10) {
-            sprintf(buffer, "Pairing points: %dms\n", pairing);
-            output += buffer;
-        }
-        if (triangling > 10) {
-            sprintf(buffer, "Triangling points: %dms\n", triangling);
-            output += buffer;
-        }
-        if (walling > 10) {
-            sprintf(buffer, "Wall estimation: %dms\n", walling);
-            output += buffer;
-        }
-        if (sorting > 10) {
-            sprintf(buffer, "Sorting components: %dms\n", sorting);
-            output += buffer;
-        }
-        if (estimating > 10) {
-            sprintf(buffer, "Estimating walls: %dms\n", estimating);
-            output += buffer;
-        }
-        if (adding > 10) {
-            sprintf(buffer, "Adding walls: %dms\n", adding);
-            output += buffer;
-        }
-        if (filling > 10) {
-            sprintf(buffer, "Filling holes: %dms\n", filling);
-            output += buffer;
-        }
-        return output;
-    }
-
-    Tango3DR_PointCloud* Retango::PCL(double timestamp) {
-#ifdef ANDROID
-        Tango3DR_PointCloud* cloud = new Tango3DR_PointCloud();
-        Tango3DR_PointCloud_init(output.size(), cloud);
-        for (unsigned int i = 0; i < output.size(); i++) {
-            cloud->points[i][0] = output[i].x;
-            cloud->points[i][1] = output[i].y;
-            cloud->points[i][2] = output[i].z;
-            cloud->points[i][3] = output[i].w;
-        }
-        cloud->timestamp = timestamp;
-        return cloud;
-#else
-        return 0;
-#endif
-    }
-
     void Retango::RES(float value) {
         resolution = value;
     }
 
     void Retango::UPD(Image* img, glm::mat4 pose, bool extraEstimators) {
-        clock_t step0 = clock();
         UpdateDelaunayEstimation(pose);
-        clock_t step1 = clock();
         UpdateMasked(pose);
-        clock_t step2 = clock();
         UpdatePairEstimation(pose);
-        clock_t step3 = clock();
         if (extraEstimators) UpdateWallEstimation(pose);
-        clock_t step4 = clock();
-
-        //profiling
-        triangling = int (step1 - step0) / 1000;
-        masking = int(step2 - step1) / 1000;
-        pairing = int(step3 - step2) / 1000;
-        walling = int(step4 - step3) / 1000;
     }
 
     void Retango::AddLine(glm::vec3 v, glm::vec3 t, glm::mat4& world2camera) {

@@ -17,7 +17,6 @@ namespace oc {
         bool CanBeDeleted() { return instances <= 0; }
         void DelInstance() { instances--; }
         unsigned char* ExtractYUV(unsigned int s);
-        unsigned char* ExtractYUVDownscaled(unsigned int s);
 
         Image* Blur(int size);
         Image* Edges();
