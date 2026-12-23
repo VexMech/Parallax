@@ -113,13 +113,14 @@ rougher on flat walls.
 ![Wall](live_wall.png)
 
 **Undo** fuses the kept frames again. The result has exactly the triangles the scan had at that frame. Looking back through the frames before
-deciding needs no fusion: 10 frames took 0.4 to 8 ms at 4 and 3 cm, up to 37 ms at 2 cm.
+deciding needs no fusion: 10 frames took 0.4 to 8 ms at 4 and 3 cm, up to 28 ms at 2 cm,
+without reading the preview files from the storage (they were in memory).
 
 | Undo of half the scan, 4 cm, PC | frames fused again | time | of that, reading the pictures |
 |---|---:|---:|---:|
 | room, 281 frames | 141 | 2.2 s | 1.7 s |
 | long scan, 684 frames | 343 | 5.8 s | 4.6 s |
-| three rooms, 843 frames | 422 | 6.7 s | 5.2 s |
+| the room three times, 843 frames | 422 | 6.7 s | 5.2 s |
 
 A phone will be slower. Undo runs in the background with a progress sign, as before. Most of the time is spent on the pictures, only needed for the
 colours.
@@ -134,12 +135,18 @@ as rough:
 | room, ms | 5.8 / 8.7 | 8.9 / 13.1 | 20.1 / 30.7 |
 | 843 frames, ms | 6.2 / 9.4 | | |
 
-- This is on the worker thread. The drawing thread only waits while finished meshes are swapped in: at most 0.25 ms.
+- This is on the worker thread. The drawing thread only waits while finished meshes are swapped in. The swap takes at most 0.25 ms on the
+  PC. The longest wait really measured, by `live_check` on the emulator: 0.2 to 0.6 ms with the release build, 7 to 16 ms with
+  the debug build (slow there, as ARM code is translated).
 - The noise filter, off in the phone timings further down, costs about a fifth more (4 cm: 4.6 without, 5.5 with).
-- 1 cm is too heavy for a live scan: 87 / 160 ms on the PC. The picture stays fluid, but fewer depth frames get in.
-- Memory of the map: 1 to 4 MB at 4 cm, 11 MB for the 843 frames, 5 to 17 MB at 2 cm. It is limited to 40,000 blocks, about 256 MB; beyond that
-  the farthest blocks are forgotten, but stay on the screen and in the model after the scan.
-- Files for looking back: 273 KB per frame in the room at 4 cm (Tango3DR 328 KB), 1.1 MB at 2 cm.
+- 1 cm is too heavy for a live scan: 81 / 136 ms per frame and 4.4 MB of preview per frame in the room (281 frames, PC). So the live scan
+  uses 2 cm when 1 cm is chosen; the model after the scan and the point cloud export keep 1 cm.
+- Memory of the map: 1 to 4 MB at 4 cm, 11 MB for the 843 frames, 5 to 17 MB at 2 cm. At most 40,000 blocks, about 256 MB, are
+  kept in memory. Beyond that the farthest blocks out of view wait in a temporary file and come back when they are needed, so nothing changes in
+  the scan, in Undo or in the point cloud. Checked with the 684 frames at 4 cm and only 600 blocks in memory: exactly the same mesh.
+- A stored dataset at 1 cm (point cloud export, fallback model): the 684 frames need 171 MB. With only 10,000 blocks (59 MB) in memory the mesh
+  is the same, and fusing took 5 % longer.
+- Files for looking back: 273 KB per frame in the room at 4 cm (Tango3DR 320 KB), 1.1 MB at 2 cm.
 
 **The noise filter is exact now.** The first version looked only at the blocks that changed, so 62 specks stayed on the screen in the room and Undo could
 differ by a few triangles. It now follows a small piece into the blocks next to it.
@@ -197,7 +204,7 @@ rows are what the app would get.
 Room at 1.5 cm, same settings: supereight2 has 850 pieces and 6.2 % open edges, ours 793 and 5.2 %
 (3,820 and 3,395 pieces before dropping those under 9 points). Our default: 68 pieces and 4.0 %.
 
-The live preview shows every piece, also the smallest, because only the finished model is filtered. At 4 cm
+Without the noise filter the live preview shows every piece, also the smallest. At 4 cm
 that is 62 pieces on the desk, 161 on the wall and 319 in the room.
 
 **Flat areas** (roughness in mm, and share of the area with holes; lower is better):

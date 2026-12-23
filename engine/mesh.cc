@@ -294,6 +294,7 @@ Mesh Engine::FullMesh(float min_piece_area) const {
     {
         std::lock_guard<std::mutex> lock(mutex_);
         for (const auto& entry : blocks_) indices.push_back(entry.first);
+        for (const auto& entry : stored_) indices.push_back(entry.first);
     }
     // fixed order: the same map always gives the same mesh
     std::sort(indices.begin(), indices.end(), [](const BlockIndex& a, const BlockIndex& b) {

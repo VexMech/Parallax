@@ -17,6 +17,7 @@
 #pragma once
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
 #include <memory>
 #include <mutex>
 #include <unordered_map>
@@ -39,8 +40,9 @@ struct Settings {
     bool clear_space = true;    // voxels the camera sees through move back to "empty", so moved things disappear
     int min_piece_vertices = 1; // MeshChangedBlocks leaves out loose pieces with fewer vertices; for that it may
                                 // also return blocks next to the changed ones
-    size_t max_blocks = 0;      // more blocks than this: the ones farthest from the camera are forgotten, which
-                                // MeshChangedBlocks does not report, so a preview keeps their mesh; 0 = no limit
+    size_t max_blocks = 0;      // more blocks than this in memory: the ones farthest from the camera, and out of its
+                                // view, wait in a temporary file until they are needed again. Changes no result.
+                                // 0 = no limit; there is none either if the file can't be written
 };
 
 // Pinhole camera in pixels: u = fx * x / z + cx. Camera axes: x right, y down, z forward.
@@ -114,13 +116,14 @@ public:
     std::vector<BlockMesh> MeshChangedBlocks();
 
     // Everything as one mesh with shared vertices; connected pieces smaller than min_piece_area (m2)
-    // are left out. Call it while no frame is being fused, or block borders may not match.
+    // are left out. Call it while no frame is being fused, or block borders may not match. Takes the whole
+    // map into memory, whatever max_blocks says.
     Mesh FullMesh(float min_piece_area = 0.005f) const;
 
     void Clear();  // the removed blocks count as changed
 
     size_t BlockCount() const;
-    size_t MemoryBytes() const;
+    size_t MemoryBytes() const;  // without the blocks in the file
 
     static constexpr int kSide = 8;  // voxels per block edge
 
@@ -128,16 +131,20 @@ private:
     struct Block;
     struct Samples;
     bool Usable(float depth, float weight) const;
-    Block* Find(const BlockIndex& index) const;
+    Block* Find(const BlockIndex& index) const;  // takes it out of the file if it is there
     void Allocate(const DepthMap& depth, const glm::mat4& camera_to_world);
-    void ForgetFarBlocks(const glm::vec3& camera);
+    void StoreBlocks(std::vector<std::pair<float, BlockIndex>>& unseen);
     void Update(Block& block, const DepthMap& depth, const ColourImage& colour, const glm::mat4& world_to_camera);
     bool CopySamples(const BlockIndex& index, Samples& out) const;
     static void Extract(const Samples& samples, float voxel, Mesh& mesh, std::vector<uint64_t>* edge_ids);
 
     const Settings settings_;
     mutable std::mutex mutex_;  // guards everything below
-    std::unordered_map<BlockIndex, std::unique_ptr<Block>, BlockHash> blocks_;
+    mutable std::unordered_map<BlockIndex, std::unique_ptr<Block>, BlockHash> blocks_;
+    mutable std::unordered_map<BlockIndex, long, BlockHash> stored_;  // the blocks in the file, and where
+    mutable std::vector<long> free_places_;                           // in the file
+    std::unique_ptr<std::FILE, int (*)(std::FILE*)> file_{nullptr, &std::fclose};
+    bool can_store_ = true;
     std::unordered_set<BlockIndex, BlockHash> changed_;
     std::unordered_set<uint64_t> left_out_;  // vertices in the sides of blocks (edge ids) that belong to small pieces
 };

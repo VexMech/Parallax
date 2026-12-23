@@ -111,7 +111,7 @@
     <string name="clearing">Space clearing</string>
     <string name="clearing_summary">This feature clears data from scene which were only temporarily visible.</string>
     <string name="live_scan_only">Only for the picture during the scan and for point clouds, not for the saved model.</string>
-    <string name="live_scan_resolution">For the picture during the scan and for point clouds. The saved model always has 2 cm, or 1 cm if you choose that here.</string>
+    <string name="live_scan_resolution">For the picture during the scan (2 cm at the finest) and for point clouds. The saved model always has 2 cm, or 1 cm if you choose that here.</string>
 
     <!-- Editor !-->
     <string name="editor_main_colors">Colors</string>

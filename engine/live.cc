@@ -120,7 +120,7 @@ void LiveScan::StartAgain() {
 
 void LiveScan::FuseAgain(const DepthMap& depth, const ColourImage& colour, const glm::mat4& camera_to_world) {
     engine_->Integrate(depth, colour, camera_to_world);
-    if (++uncollected_ == 16) Collect();  // not every frame, but before max_blocks makes the engine forget them
+    if (++uncollected_ == 16) Collect();  // not every frame; all at once in the end would need much memory
 }
 
 void LiveScan::Collect() {

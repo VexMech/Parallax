@@ -105,7 +105,7 @@
     <string name="clearing">Helytisztítás</string>
     <string name="clearing_summary">Ez a szolgáltatás törli azokat az adatokat a jelenetből, amelyek csak ideiglenesen voltak láthatóak.</string>
     <string name="live_scan_only">Csak a szkennelés közbeni képre és a pontfelhőkre vonatkozik, a mentett modellre nem.</string>
-    <string name="live_scan_resolution">A szkennelés közbeni képhez és a pontfelhőkhöz. A mentett modell mindig 2 cm-es, vagy 1 cm-es, ha itt azt választja.</string>
+    <string name="live_scan_resolution">A szkennelés közbeni képhez (legfinomabban 2 cm) és a pontfelhőkhöz. A mentett modell mindig 2 cm-es, vagy 1 cm-es, ha itt azt választja.</string>
 
     <!-- Editor !-->
     <string name="editor_main_colors">Színek</string>

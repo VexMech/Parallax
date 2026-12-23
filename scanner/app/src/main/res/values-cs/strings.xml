@@ -105,7 +105,7 @@
     <string name="clearing">Vyčištění prostoru</string>
     <string name="clearing_summary">Tato funkce vymaže data ze scény, která byla viditelná pouze dočasně.</string>
     <string name="live_scan_only">Pouze pro obraz během skenování a pro mračna bodů, ne pro uložený model.</string>
-    <string name="live_scan_resolution">Pro obraz během skenování a pro mračna bodů. Uložený model má vždy 2 cm, nebo 1 cm, pokud to zde zvolíte.</string>
+    <string name="live_scan_resolution">Pro obraz během skenování (nejjemněji 2 cm) a pro mračna bodů. Uložený model má vždy 2 cm, nebo 1 cm, pokud to zde zvolíte.</string>
 
     <!-- Editor !-->
     <string name="editor_main_colors">Barvy</string>

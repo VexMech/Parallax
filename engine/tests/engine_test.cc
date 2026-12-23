@@ -578,27 +578,6 @@ static void TestSmallPiecesLive() {
     CHECK(left_out > 100);
 }
 
-static void TestBlockLimit() {
-    // a long walk past a wall: the map stays small, the preview keeps all of the wall
-    Settings limited = Voxel(0.04f);
-    limited.max_blocks = 150;
-    Engine engine(limited), whole(Voxel(0.04f));
-    Preview preview, expected;
-    size_t most = 0;
-    for (int i = 0; i < 200; ++i) {
-        const glm::mat4 pose = glm::translate(kIdentity, glm::vec3(0.1f * i, 0, 0));
-        engine.Integrate(Wall(1.5f), kNoColour, pose);
-        whole.Integrate(Wall(1.5f), kNoColour, pose);
-        Refresh(engine, preview);
-        Refresh(whole, expected);
-        most = std::max(most, engine.BlockCount());
-    }
-    printf("  at most %zu blocks instead of %zu\n", most, whole.BlockCount());
-    CHECK(whole.BlockCount() > 400);
-    CHECK(most < 230);  // the limit and what one frame adds
-    CHECK(std::fabs((double)Triangles(preview) / Triangles(expected) - 1) < 0.02);
-}
-
 static void TestExtendedColour() {
     // the image covers the upper half only; its lowest row is green
     std::vector<uint8_t> pixels(90 * 80 * 4, 100);
@@ -743,6 +722,62 @@ static void TestUndo() {
     CHECK(scan.Pieces().empty() && scan.MemoryBytes() == 0 && scan.LookBack(-1, read).empty());
     walk.Go(scan, 3);
     CHECK(SameScreen(Screen(scan), screens[2]));
+}
+
+static double Area(const Preview& preview) {
+    double area = 0;
+    for (const auto& p : preview)
+        for (const glm::uvec3& t : p.second.triangles) {
+            const glm::vec3& a = p.second.vertices[t.x];
+            area += 0.5 * glm::length(glm::cross(p.second.vertices[t.y] - a, p.second.vertices[t.z] - a));
+        }
+    return area;
+}
+
+static void TestBlockLimit() {
+    // past a wall, back again and once more, a bit nearer: the memory stays small, and the screen and Undo are the
+    // same as without a limit
+    Settings settings = Voxel(0.04f);
+    settings.min_piece_vertices = 9;
+    LiveScan whole(settings);
+    settings.max_blocks = 150;
+    LiveScan limited(settings);
+    const auto pose = [](int i) {
+        const int at = i < 100 ? i : i < 200 ? 200 - i : i - 200;
+        return glm::translate(kIdentity, glm::vec3(0.1f * at, 0, 0.0005f * i));
+    };
+    size_t most = 0, all = 0;
+    std::vector<Preview> expected;
+    int different = 0;
+    double worst = 1;
+    for (int i = 0; i < 300; ++i) {
+        for (LiveScan* scan : {&whole, &limited}) {
+            std::vector<BlockMesh> changes = scan->Fuse(Wall(1.5f), kNoColour, pose(i));
+            scan->Remember(i, changes);
+            scan->Show(changes);
+        }
+        most = std::max(most, limited.MemoryBytes());
+        all = std::max(all, whole.MemoryBytes());
+        expected.push_back(Screen(whole));
+        different += !SameScreen(Screen(limited), expected.back());
+        worst = std::min(worst, Area(Screen(limited)) / Area(expected.back()));
+    }
+    printf("  at most %.1f MB instead of %.1f; smallest area %.3f of the whole\n", most / 1048576.0, all / 1048576.0, worst);
+    CHECK(most * 2 < all);
+    CHECK(different == 0);
+
+    for (int frames : {250, 150, 30}) {
+        for (LiveScan* scan : {&whole, &limited}) {
+            scan->StartAgain();
+            for (int i = 0; i < frames; ++i) scan->FuseAgain(Wall(1.5f), kNoColour, pose(i));
+            std::vector<BlockMesh> again = scan->FinishAgain(frames);
+            scan->HideAll();
+            scan->Show(again);
+        }
+        CHECK(SameScreen(Screen(limited), Screen(whole)));
+        printf("  undo to %d: area %.3f of the whole, %.3f of what it was\n", frames, Area(Screen(limited)) / Area(Screen(whole)),
+               Area(Screen(limited)) / Area(expected[frames - 1]));
+    }
 }
 
 static void TestStoredChanges() {

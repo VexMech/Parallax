@@ -15,8 +15,8 @@ namespace oc {
 
     Reconstruction* g_reconstruction = nullptr;
 
-    // The voxel map of the live scan is kept under about 256 MB (6 KB per block): beyond that the parts farthest
-    // from the camera are forgotten. Their mesh stays on the screen, and the final model is made without a limit.
+    // The voxel map takes at most about 256 MB of memory (6 KB per block): beyond that the parts farthest from the
+    // camera wait in a temporary file. Nothing is lost, so stored datasets are processed with it too.
     const size_t kMaxBlocks = 40000;
 
     // The frame jobs below run on the reconstruction worker (Reconstruction::RunJob)
@@ -212,9 +212,14 @@ namespace oc {
         r->dataset->WritePreview(index, parallax::LiveScan::Pack(changes));
         std::vector<Component> holes;
         if (r->holes_filling) holes = FindHoles(changes);
+        //a frame that comes during a look back ends it: first show the scan up to the frame before
+        std::vector<parallax::BlockMesh> latest;
+        if (r->frame_index != index - 1)
+            latest = r->scan->LookBack(index - 1, [r](int i) { return r->dataset->ReadPreview(i); });
         r->scan->Remember(index, changes);
         {
             std::lock_guard<std::mutex> render_lock(r->render_mutex_);
+            r->scan->Show(latest);
             r->scan->Show(changes);
             r->frame_index = index;
         }

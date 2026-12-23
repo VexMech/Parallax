@@ -42,8 +42,10 @@ while finished meshes are swapped in.
   reads the newest file of each block, so it needs no fusion.
 - **Undo** removes the later frames from the dataset and fuses the kept ones again. The shape is then exactly that of a scan
   without the later frames.
-- **Memory**: at most 40,000 blocks (about 256 MB). Beyond that the blocks farthest from the camera are forgotten; their
-  mesh stays on the screen and in the model after the scan.
+- **Memory**: at most 40,000 blocks (about 256 MB). Beyond that the blocks farthest from the camera, and out of its view,
+  wait in a temporary file and come back when they are needed. The result is the same as without a limit. If the file
+  can't be written, everything stays in memory.
+- A resolution of 1 cm is used only after the scan; the live scan then has 2 cm.
 
 ## In the app: the model after a scan
 

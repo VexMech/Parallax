@@ -12,6 +12,8 @@ import android.location.Location;
 import android.os.Build;
 import android.os.Bundle;
 import android.preference.PreferenceManager;
+import android.system.ErrnoException;
+import android.system.Os;
 import android.util.DisplayMetrics;
 import android.util.Log;
 import android.view.Display;
@@ -140,6 +142,12 @@ public class Main extends AbstractActivity implements View.OnClickListener,
   }
 
   void bindAR() {
+    //for the part of a very large scan that does not fit into memory (engine.cc)
+    try {
+      Os.setenv("TMPDIR", getCacheDir().getAbsolutePath(), false);
+    } catch (ErrnoException e) {
+      Log.w(TAG, "No TMPDIR", e);
+    }
     if (mScan != null) {
       processScan();
       return;
@@ -156,6 +164,8 @@ public class Main extends AbstractActivity implements View.OnClickListener,
     }
     //change resolution for HUAWEI_SFM
     if (mode == 3) { res *= 2.0f; }
+    //1 cm is too slow while scanning; the model and the point cloud, made afterwards, do have it
+    res = Math.max(res, 0.02);
 
     SharedPreferences pref = PreferenceManager.getDefaultSharedPreferences(this);
     mAnchors      = pref.getBoolean(getString(R.string.pref_anchor), false);

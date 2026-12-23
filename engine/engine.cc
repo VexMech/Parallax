@@ -12,7 +12,12 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 #include <limits>
+#include <string>
+#ifndef _WIN32
+#include <unistd.h>
+#endif
 
 #include "block.h"
 
@@ -45,8 +50,15 @@ Engine::Engine(const Settings& settings) : settings_(Complete(settings)) {}
 Engine::~Engine() = default;
 
 Engine::Block* Engine::Find(const BlockIndex& index) const {
-    auto it = blocks_.find(index);
-    return it == blocks_.end() ? nullptr : it->second.get();
+    const auto it = blocks_.find(index);
+    if (it != blocks_.end()) return it->second.get();
+    const auto stored = stored_.empty() ? stored_.end() : stored_.find(index);
+    if (stored == stored_.end()) return nullptr;
+    std::unique_ptr<Block> block(new Block(index));
+    const bool read = !std::fseek(file_.get(), stored->second, SEEK_SET) && block->Read(file_.get());
+    free_places_.push_back(stored->second);
+    stored_.erase(stored);
+    return read ? (blocks_[index] = std::move(block)).get() : nullptr;
 }
 
 // False for everything unusable, NaN included.
@@ -59,9 +71,6 @@ void Engine::Integrate(const DepthMap& depth, const ColourImage& colour, const g
     for (int i = 0; i < 4; ++i)
         if (!std::isfinite(glm::dot(camera_to_world[i], glm::vec4(1)))) return;
     std::lock_guard<std::mutex> lock(mutex_);
-    if (settings_.max_blocks && blocks_.size() > settings_.max_blocks) ForgetFarBlocks(glm::vec3(camera_to_world[3]));
-    Allocate(depth, camera_to_world);
-
     // Update every block the camera sees; blocks behind the farthest depth can't change.
     const glm::mat4 world_to_camera = glm::inverse(camera_to_world);
     const Camera& c = depth.camera;
@@ -73,13 +82,28 @@ void Engine::Integrate(const DepthMap& depth, const ColourImage& colour, const g
     const glm::vec3 planes[4] = {
         glm::normalize(glm::vec3(c.fx, 0, c.cx + 0.5f)), glm::normalize(glm::vec3(-c.fx, 0, depth.width - 0.5f - c.cx)),
         glm::normalize(glm::vec3(0, c.fy, c.cy + 0.5f)), glm::normalize(glm::vec3(0, -c.fy, depth.height - 0.5f - c.cy))};
+    const auto centre = [&](const BlockIndex& index) {
+        return glm::vec3(world_to_camera * glm::vec4((glm::vec3(index) + 0.5f) * side, 1.0f));
+    };
+    const auto visible = [&](const glm::vec3& at) {
+        if (at.z < -radius || at.z > farthest + settings_.truncation + radius) return false;
+        for (const glm::vec3& plane : planes) if (!(glm::dot(plane, at) > -radius)) return false;
+        return true;
+    };
+
+    std::vector<BlockIndex> back;
+    for (const auto& entry : stored_) if (visible(centre(entry.first))) back.push_back(entry.first);
+    for (const BlockIndex& index : back) Find(index);
+    Allocate(depth, camera_to_world);
+
+    const bool full = settings_.max_blocks && can_store_ && blocks_.size() > settings_.max_blocks;
+    std::vector<std::pair<float, BlockIndex>> unseen;  // with the distance
     for (auto& entry : blocks_) {
-        const glm::vec3 centre(world_to_camera * glm::vec4((glm::vec3(entry.first) + 0.5f) * side, 1.0f));
-        if (centre.z < -radius || centre.z > farthest + settings_.truncation + radius) continue;
-        bool visible = true;
-        for (const glm::vec3& plane : planes) visible = visible && glm::dot(plane, centre) > -radius;
-        if (visible) Update(*entry.second, depth, colour, world_to_camera);
+        const glm::vec3 at = centre(entry.first);
+        if (visible(at)) Update(*entry.second, depth, colour, world_to_camera);
+        else if (full) unseen.emplace_back(glm::length(at), entry.first);
     }
+    if (full) StoreBlocks(unseen);
 }
 
 // Creates the blocks that the band around each measured point passes through.
@@ -99,26 +123,51 @@ void Engine::Allocate(const DepthMap& depth, const glm::mat4& camera_to_world) {
                 const BlockIndex index(glm::floor((point + (float)i * step) * to_block));
                 if (index == last) continue;
                 last = index;
-                std::unique_ptr<Block>& block = blocks_[index];
-                if (!block) block.reset(new Block(index));
+                if (!Find(index)) blocks_[index].reset(new Block(index));
             }
         }
     }
 }
 
-// Makes room for a while (a tenth of the limit), so that this is rare.
-void Engine::ForgetFarBlocks(const glm::vec3& camera) {
-    const glm::vec3 here = camera / (kSide * settings_.voxel) - 0.5f;
-    std::vector<std::pair<float, BlockIndex>> far;
-    for (const auto& entry : blocks_) {
-        if (changed_.count(entry.first)) continue;  // not meshed yet
-        const glm::vec3 d = glm::vec3(entry.first) - here;
-        far.emplace_back(glm::dot(d, d), entry.first);
+// Has no name any more, and is gone when the app ends.
+static std::FILE* TemporaryFile() {
+#ifndef _WIN32
+    // tmpfile() does not look here on older Android versions
+    if (const char* folder = std::getenv("TMPDIR")) {
+        std::string path = std::string(folder) + "/blocksXXXXXX";
+        const int file = mkstemp(&path[0]);
+        if (file >= 0) {
+            unlink(path.c_str());
+            if (std::FILE* f = fdopen(file, "w+b")) return f;
+            close(file);
+        }
     }
-    const size_t excess = std::min(far.size(), blocks_.size() - (settings_.max_blocks - settings_.max_blocks / 10));
-    std::nth_element(far.begin(), far.begin() + excess, far.end(),
+#endif
+    return std::tmpfile();
+}
+
+// Makes room for a while (a tenth of the limit), so that this is rare.
+void Engine::StoreBlocks(std::vector<std::pair<float, BlockIndex>>& unseen) {
+    if (!file_) file_.reset(TemporaryFile());
+    const size_t excess = std::min(unseen.size(), blocks_.size() - (settings_.max_blocks - settings_.max_blocks / 10));
+    std::nth_element(unseen.begin(), unseen.begin() + excess, unseen.end(),
                      [](const auto& a, const auto& b) { return a.first > b.first; });
-    for (size_t i = 0; i < excess; ++i) blocks_.erase(far[i].second);
+    unseen.resize(excess);
+    std::vector<long> places;
+    can_store_ = file_ != nullptr;
+    for (size_t i = 0; i < excess && can_store_; ++i) {
+        const size_t used = stored_.size() + free_places_.size();  // places in the file so far
+        const bool again = i < free_places_.size();
+        places.push_back(again ? free_places_[free_places_.size() - 1 - i] : (long)((used + i - free_places_.size()) * Block::kBytes));
+        can_store_ = !std::fseek(file_.get(), places[i], SEEK_SET) && blocks_[unseen[i].second]->Write(file_.get());
+    }
+    can_store_ = can_store_ && !std::fflush(file_.get());
+    if (!can_store_) return;  // the storage is full: everything stays in memory from now on
+    free_places_.resize(free_places_.size() - std::min(free_places_.size(), excess));
+    for (size_t i = 0; i < excess; ++i) {
+        stored_[unseen[i].second] = places[i];
+        blocks_.erase(unseen[i].second);
+    }
 }
 
 // Projects every voxel of the block into the depth image and averages in the distance measured there.
@@ -185,20 +234,23 @@ void Engine::Update(Block& block, const DepthMap& depth, const ColourImage& colo
         for (int dy = 0; dy <= changed_y0; ++dy)
             for (int dx = 0; dx <= changed_x0; ++dx) {
                 const BlockIndex index = block.index - glm::ivec3(dx, dy, dz);
-                if (Find(index)) changed_.insert(index);  // one that is not there has no mesh, or was forgotten
+                if (blocks_.count(index) || stored_.count(index)) changed_.insert(index);  // one that is not there has no mesh
             }
 }
 
 void Engine::Clear() {
     std::lock_guard<std::mutex> lock(mutex_);
     for (const auto& entry : blocks_) changed_.insert(entry.first);
+    for (const auto& entry : stored_) changed_.insert(entry.first);
     blocks_.clear();
+    stored_.clear();
+    free_places_.clear();
     left_out_.clear();
 }
 
 size_t Engine::BlockCount() const {
     std::lock_guard<std::mutex> lock(mutex_);
-    return blocks_.size();
+    return blocks_.size() + stored_.size();
 }
 
 size_t Engine::MemoryBytes() const {

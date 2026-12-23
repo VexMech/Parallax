@@ -951,7 +951,7 @@ The two tables below are from 2026-12-22, before saving was rewritten. What is d
 |---|---|
 | Back during the AI depth | "AI depth skipped", model without AI depth, the same 152,966 triangles |
 | old dataset, one frame | model saved, textured (21 s, 3 s) |
-| 843 frames, three rooms side by side | 602,478 triangles, 231 s, 1306 MB, textured |
+| 843 frames, the room three times side by side | 602,478 triangles, 231 s, 1306 MB, textured |
 | rebuild fails (dataset) | Tango3DR model, textured |
 | texturing fails, live scan and dataset | model without textures; live scan: dataset kept too |
 | killed once while texturing, live scan and dataset | went on by itself: Tango3DR model, textured |
@@ -969,7 +969,7 @@ the real code), 2026-12-22:
 | desk / wall, "Export as 3D model" | 50,343 / 152,966 triangles, the same as the PC tool; textured, opened |
 | old dataset (`.tms` with only the time, no `rotation.txt`) | same model as the desk |
 | one frame | model saved |
-| 843 frames, three rooms side by side | 602,478 triangles, engine 51 MB, app 235 MB while rebuilding and 1.2 GB while texturing; textured |
+| 843 frames, the room three times side by side | 602,478 triangles, engine 51 MB, app 235 MB while rebuilding and 1.2 GB while texturing; textured |
 | rebuild fails, live scan and dataset | Tango3DR model, textured |
 | texturing fails, live scan and dataset | model without textures; live scan: dataset kept too |
 | killed once while texturing, live scan and dataset | went on by itself: Tango3DR model, textured |
@@ -988,10 +988,10 @@ now the model of the live scan by our engine. Numbers: [engine_own/RESULTS.md](e
 powershell -ExecutionPolicy Bypass -File tools\live_check\run.ps1 -Serial <serial> -Dataset <folder> -Frames 16
 ```
 
-It checks every frame, looking back, Undo, scanning on, Clear, the point cloud export, the model when the rebuild failed, and damaged files.
-2026-12-23, Android 12 emulator, debug (4 cm) and release (3 cm): all checks passed.
+It checks every frame, looking back, a frame that comes meanwhile, Undo, scanning on, Clear, the point cloud export, the model when the rebuild failed, and damaged files.
+2026-12-23, Android 12 emulator, debug (4 cm) and release (2 cm): all checks passed.
 
-**Still to test on a phone:** frame rate while scanning at 4, 3 and 2 cm (`tools\scan_log_stats.py` on the logcat; `3DScanJob` lines now name the
+**Still to test on a phone:** frame rate while scanning at 8, 4 and 2 cm, the steps the app offers (1 cm scans at 2 cm) (`tools\scan_log_stats.py` on the logcat; `3DScanJob` lines now name the
 stages `depth, fusion, texture frame, show`), time of Undo after a long scan, pause and resume, Undo with its preview and Clear by hand, face mode,
 the live colours, and saving with a failed rebuild (`debug.scanner.fail rebuild`).
 

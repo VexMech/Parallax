@@ -126,6 +126,21 @@ int main(int argc, char** argv) {
     }
     Print("look back", ms);
 
+    // a frame that comes during a look back: the whole scan is on the screen again, and Undo has nothing to do
+    r.PreviewChange(INT_MAX);
+    r.PreviewChange(-n / 2);
+    r.Undo(true, true);
+    CHECK(Frames(r) == n - n / 2 && r.frame_index == n - n / 2 - 1);
+    for (int i = n - n / 2; i < n; ++i) {
+        r.PreviewChange(-i / 2);
+        Scan(r, from, i);
+        CHECK(r.frame_index == i && Screen(r) == shapes[i]);
+    }
+    r.Undo(true, true);
+    CHECK(Frames(r) == n && Screen(r) == shapes[n - 1]);
+    r.PreviewChange(-n / 2);
+    at = r.frame_index;
+
     const int kept = at + 1;
     double t0 = Now();
     r.Undo(true, true);
