@@ -830,7 +830,7 @@ Logcat: `Rebuild: ... frames, ... triangles, ... s`.
 | texturing fails | the model without textures; a live scan also keeps its dataset |
 
 To force them in a debug build: `setprop debug.scanner.fail rebuild` or `texturize`, or
-`run-as io.github.zoryc.parallax kill -9 <pid>` while it works.
+`am force-stop io.github.zoryc.parallax` while it works, then start the app again (`run-as ... kill` has no effect on the S20 FE).
 
 **Textures with 4 to 5 times more triangles.** Same texture settings, same Tango3DR texturing, both meshes made from the same frames:
 
@@ -846,6 +846,42 @@ To force them in a debug build: `setprop debug.scanner.fail rebuild` or `texturi
 "Detail kept" compares the texture's fine contrast (over 3 mm) with the photo that sees the spot best; 1 would be all of it. So the
 textures are as sharp as before and the mesh is not simplified. Texels are a little larger because our models cover more surface.
 Times and memory are from an emulator that translates ARM code, so only the comparison counts, not the times themselves.
+
+**On the phone** (Galaxy S20 FE, Android 13, release builds, 2026-12-22). The app from before (012eb63) and the new one, each with its
+own application ID and folder, "Export as 3D model" on the same datasets. Time: until the model is saved. Memory: highest PSS.
+Error: median distance to the measured depth of every 8th frame (all frames were used for the model). Detail: as above.
+
+| | triangles | time | peak memory | error | texture detail | loose pieces | open edges |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| desk, before | 10,644 | 22 s | 910 MB | 12.7 mm | 0.68 | 1 | 5.1 % |
+| **desk, now** | 50,343 | 22 s | 900 MB | 10.8 mm | 0.69 | 5 | 5.4 % |
+| wall, before | 35,783 | 41 s | 1154 MB | 17.3 mm | 0.68 | 3 | 5.0 % |
+| **wall, now** | 152,966 | 42 s | 1303 MB | 15.9 mm | 0.72 | 12 | 4.3 % |
+| room, before | 43,765 | 80 s | 1100 MB | 19.5 mm | 0.52 | 4 | 4.9 % |
+| **room, now** | 200,862 | 85 s | 1200 MB | 18.1 mm | 0.53 | 12 | 4.6 % |
+| desk with AI depth, before | 12,531 | 43 s | 1047 MB | 12.8 mm | 0.68 | 4 | 6.7 % |
+| **desk with AI depth, now** | 66,556 | 36 s | 1102 MB | 10.8 mm | 0.70 | 12 | 6.3 % |
+| wall with AI depth, before | 41,269 | 79 s | 1134 MB | 17.4 mm | 0.68 | 3 | 5.3 % |
+| **wall with AI depth, now** | 206,102 | 68 s | 1296 MB | 16.1 mm | 0.71 | 23 | 4.8 % |
+| room with AI depth, before | 57,074 | 162 s | 1148 MB | 20.2 mm | 0.50 | 9 | 6.5 % |
+| **room with AI depth, now** | 322,644 | 136 s | 1280 MB | 18.1 mm | 0.54 | 43 | 5.3 % |
+
+Better: the error, texture detail, time with AI depth. Not better: more loose pieces, and many flat areas are a little rougher, more so with AI depth
+([numbers](engine_own/RESULTS.md)). Pictures, before on the left: [desk](engine_own/app_desk.png), [wall](engine_own/app_wall.png), [room](engine_own/app_room.png).
+
+| case on the phone | result |
+|---|---|
+| Back during the AI depth | "AI depth skipped", model without AI depth, the same 152,966 triangles |
+| old dataset, one frame | model saved, textured (21 s, 3 s) |
+| 843 frames, three rooms side by side | 602,478 triangles, 231 s, 1306 MB, textured |
+| rebuild fails (dataset) | Tango3DR model, textured |
+| texturing fails, live scan and dataset | model without textures; live scan: dataset kept too |
+| killed once while texturing, live scan and dataset | went on by itself: Tango3DR model, textured |
+| killed while rebuilding (dataset) | the same |
+| killed twice while texturing, live scan and dataset | model without textures; live scan: dataset kept too |
+
+"Live scan": the app was put into the state right after a live scan was saved, with a copy of the desk. A scan with the phone in the hand,
+from start to saved model, has not been done with this version yet. "Killed": `am force-stop`, not a real lack of memory.
 
 **In an emulator** (a scratch copy without the camera session, because ARCore does not run there; everything after the scan is
 the real code), 2026-12-22:

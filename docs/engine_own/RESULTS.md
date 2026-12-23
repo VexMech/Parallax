@@ -37,8 +37,10 @@ Left-out frames as explained under "Is the finer detail real?"; Tango3DR had see
 | wall, 2 cm, one pass | 18.6 | 0.40 | 80 % | 37 | 4.4 % |
 | **wall, now** | 18.9 | **0.53** | 81 % | 12 | 4.3 % |
 | wall, now, having seen all frames too | 15.9 | 0.64 | 89 % | | |
+| room, Tango3DR 4 cm (before) | 19.3 | 0.54 | 78 % | 4 | 4.9 % |
 | room, 2 cm, one pass | 18.5 | 0.58 | 77 % | 66 | |
-| **room, now** | 18.8 | **0.61** | 77 % | 12 | |
+| **room, now** | 18.8 | **0.59** | 77 % | 12 | 4.6 % |
+| room, now, having seen all frames too | 18.1 | 0.64 | 79 % | | |
 
 Roughness of the flat areas, mm (lower is better):
 
@@ -49,19 +51,40 @@ Roughness of the flat areas, mm (lower is better):
 | wall, Tango3DR | 12.7 | 17.6 | 12.2 | 12.7 | 11.4 | 11.7 |
 | wall, 2 cm, one pass | 15.0 | 19.6 | 9.2 | 12.7 | 14.1 | 24.3 |
 | **wall, now** | 14.0 | 14.7 | 9.6 | 12.5 | 11.9 | 14.1 |
+| room, Tango3DR | 14.9 | 19.1 | 15.1 | 21.1 | 17.8 | 16.5 |
+| **room, now** | 19.4 | 20.6 | 15.5 | 21.3 | 17.4 | 17.0 |
 
-**Where it is still not as good as before:** 5 of the 12 flat areas are 0.5 to 2.4 mm rougher (the other 7 are
-smoother), there are a few more loose pieces, and thin things are still too thick (see "Tried and dropped"). The two steps
+The same with AI depth (other areas, chosen on the Tango3DR models with AI depth):
+
+| | 1 | 2 | 3 | 4 | 5 | 6 |
+|---|---:|---:|---:|---:|---:|---:|
+| desk, Tango3DR | 14.1 | 7.6 | 12.5 | 14.4 | 7.1 | 11.5 |
+| **desk, now** | 16.3 | 11.8 | 12.6 | 17.8 | 7.1 | 13.4 |
+| wall, Tango3DR | 11.8 | 13.7 | 17.4 | 15.7 | 10.5 | 6.9 |
+| **wall, now** | 13.8 | 15.3 | 17.4 | 14.6 | 9.4 | 8.0 |
+| room, Tango3DR | 13.7 | 14.6 | 18.1 | 20.6 | 20.1 | 12.2 |
+| **room, now** | 19.7 | 16.0 | 20.2 | 22.0 | 21.8 | 14.3 |
+
+**Where it is still not as good as before:** 10 of the 18 flat areas are rougher, mostly by 0.2 to 2.4 mm, one in the room by 4.5 mm
+(the other 8 are smoother). With AI depth it is 14 of 18, by up to 6 mm. There are more loose pieces, and thin things are still too thick (see "Tried and dropped"). The two steps
 raise the typical error by 0.1 to 0.3 mm compared with one pass; they were kept for the finer shape, the smoother walls and
 the fewer loose pieces.
 
-Tried for this and dropped: smoothing the mesh (fine shape got worse), closing small holes (no measurable gain), a higher weight cap.
+From the phone, textured by the app, before (left) and now:
+
+![Desk, app](app_desk.png)
+![Wall, app](app_wall.png)
+![Room, app](app_room.png)
+
+Tried for this and dropped: smoothing the mesh (fine shape got worse), closing small holes (no measurable gain), a higher weight cap,
+3 or 4 cm voxels (a little smoother, but larger error and less fine shape on all three scans). For the AI depth: a lower weight, aligning it
+to the model too, using it only where the model has nothing; each made some areas smoother and others rougher.
 
 ## What was compared
 
 Three real scans from the phone, replayed with the same pictures, poses and depth points:
 **desk** (67 frames), **wall** (135) and **room** (281). Tango3DR's models of desk and wall came from the
-app, at its default 4 cm. There is no Tango3DR model of the room.
+app, at its default 4 cm. The tables from here on have no Tango3DR model of the room (it was made later, for the section above).
 
 There is no laser-scanned truth to compare with. "Missing" and "new" are relative to Tango3DR's model.
 
