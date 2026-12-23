@@ -22,8 +22,8 @@ namespace {
 const BlockIndex kNoBlock(std::numeric_limits<int>::max());
 const int kColourMemory = 20;  // colour is the mean of about this many frames, so it follows new light
 
-// Averages one pixel into a voxel's colour. mean.a: 0 = none yet, 1 = only one from far off the surface,
-// which the first close one replaces, above that = close ones + 1.
+// Averages one pixel into a voxel's colour. mean.a: 0 = none yet, 1 = only one from far off the surface
+// or beside the picture, which the first close one replaces, above that = close ones + 1.
 void AddColour(glm::u8vec4& mean, const uint8_t* rgb, bool close) {
     if (!close && mean.a) return;
     const int share = std::max<int>(mean.a, 1);
@@ -59,6 +59,7 @@ void Engine::Integrate(const DepthMap& depth, const ColourImage& colour, const g
     for (int i = 0; i < 4; ++i)
         if (!std::isfinite(glm::dot(camera_to_world[i], glm::vec4(1)))) return;
     std::lock_guard<std::mutex> lock(mutex_);
+    if (settings_.max_blocks && blocks_.size() > settings_.max_blocks) ForgetFarBlocks(glm::vec3(camera_to_world[3]));
     Allocate(depth, camera_to_world);
 
     // Update every block the camera sees; blocks behind the farthest depth can't change.
@@ -105,6 +106,21 @@ void Engine::Allocate(const DepthMap& depth, const glm::mat4& camera_to_world) {
     }
 }
 
+// Makes room for a while (a tenth of the limit), so that this is rare.
+void Engine::ForgetFarBlocks(const glm::vec3& camera) {
+    const glm::vec3 here = camera / (kSide * settings_.voxel) - 0.5f;
+    std::vector<std::pair<float, BlockIndex>> far;
+    for (const auto& entry : blocks_) {
+        if (changed_.count(entry.first)) continue;  // not meshed yet
+        const glm::vec3 d = glm::vec3(entry.first) - here;
+        far.emplace_back(glm::dot(d, d), entry.first);
+    }
+    const size_t excess = std::min(far.size(), blocks_.size() - (settings_.max_blocks - settings_.max_blocks / 10));
+    std::nth_element(far.begin(), far.begin() + excess, far.end(),
+                     [](const auto& a, const auto& b) { return a.first > b.first; });
+    for (size_t i = 0; i < excess; ++i) blocks_.erase(far[i].second);
+}
+
 // Projects every voxel of the block into the depth image and averages in the distance measured there.
 void Engine::Update(Block& block, const DepthMap& depth, const ColourImage& colour, const glm::mat4& world_to_camera) {
     const Camera& dc = depth.camera;
@@ -133,6 +149,7 @@ void Engine::Update(Block& block, const DepthMap& depth, const ColourImage& colo
                 // distance to the measured point along the viewing ray
                 const float distance = (d - p.z) * std::sqrt(px * px + py * py + 1.0f);
                 if (distance < -truncation) continue;  // hidden behind the surface: unknown
+                if (distance >= truncation && !settings_.clear_space) continue;
                 if (d > settings_.max_depth && distance < truncation) continue;  // too far for a surface
                 const float measured = std::min(distance / truncation, 1.0f);
 
@@ -150,10 +167,13 @@ void Engine::Update(Block& block, const DepthMap& depth, const ColourImage& colo
                 weight = std::min(weight + w, settings_.max_weight);
 
                 if (colour.data && distance < truncation) {  // only voxels at the surface
-                    const float cu = cc.fx * px + cc.cx + 0.5f, cv = cc.fy * py + cc.cy + 0.5f;
-                    if (!(cu >= 0 && cv >= 0 && cu < colour.width && cv < colour.height)) continue;
+                    float cu = cc.fx * px + cc.cx + 0.5f, cv = cc.fy * py + cc.cy + 0.5f;
+                    const bool seen = cu >= 0 && cv >= 0 && cu < colour.width && cv < colour.height;
+                    if (!seen && !colour.extend) continue;
+                    cu = glm::clamp(cu, 0.0f, colour.width - 1.0f);
+                    cv = glm::clamp(cv, 0.0f, colour.height - 1.0f);
                     const uint8_t* rgb = colour.data + (ptrdiff_t)colour.stride * (int)cv + colour.pixel_bytes * (int)cu;
-                    AddColour(block.colour[i], rgb, std::fabs(distance) < 2 * settings_.voxel);
+                    AddColour(block.colour[i], rgb, seen && std::fabs(distance) < 2 * settings_.voxel);
                 }
             }
         }
@@ -163,7 +183,10 @@ void Engine::Update(Block& block, const DepthMap& depth, const ColourImage& colo
     if (!changed) return;
     for (int dz = 0; dz <= changed_z0; ++dz)
         for (int dy = 0; dy <= changed_y0; ++dy)
-            for (int dx = 0; dx <= changed_x0; ++dx) changed_.insert(block.index - glm::ivec3(dx, dy, dz));
+            for (int dx = 0; dx <= changed_x0; ++dx) {
+                const BlockIndex index = block.index - glm::ivec3(dx, dy, dz);
+                if (Find(index)) changed_.insert(index);  // one that is not there has no mesh, or was forgotten
+            }
 }
 
 void Engine::Clear() {

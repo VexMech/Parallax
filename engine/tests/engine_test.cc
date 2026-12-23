@@ -8,10 +8,12 @@
 #include <map>
 #include <random>
 #include <thread>
+#include <tuple>
 
 #include <glm/gtc/matrix_transform.hpp>
 
 #include "engine.h"
+#include "live.h"
 
 using namespace parallax;
 
@@ -485,13 +487,275 @@ static void TestThreads() {
     CHECK(different == 0);
 }
 
+static bool Same(const Mesh& a, const Mesh& b) {
+    return a.vertices == b.vertices && a.normals == b.normals && a.colours == b.colours && a.triangles == b.triangles;
+}
+
+static void TestKeepSpace() {
+    // without space clearing a box that is gone stays, and what is seen in front of a wall is still added
+    Settings settings = Voxel(0.04f);
+    settings.clear_space = false;
+    Engine engine(settings);
+    auto box_vertices = [&] {
+        size_t n = 0;
+        const Mesh mesh = engine.FullMesh();
+        for (const glm::vec3& v : mesh.vertices) n += v.z < 1.5f;
+        return n;
+    };
+    for (int i = 0; i < 5; ++i) engine.Integrate(Wall(2), kNoColour, kIdentity);
+    CHECK(box_vertices() == 0);
+    const DepthMap box = Render([](glm::vec2 r) { return glm::length(r) < 0.2f ? 1.0f : 2.0f; });
+    for (int i = 0; i < 5; ++i) engine.Integrate(box, kNoColour, kIdentity);
+    const size_t with = box_vertices();
+    CHECK(with > 50);
+    for (int i = 0; i < 200; ++i) engine.Integrate(Wall(2), kNoColour, kIdentity);
+    CHECK(box_vertices() == with);
+}
+
+static void TestSmallPiecesLive() {
+    // a wall with small discs before it, one across the corner of eight blocks (x = y = 0, z = 0.96)
+    auto scene = [](glm::vec2 r) {
+        return glm::length(r) < 0.05f || glm::length(r - glm::vec2(0.2f, 0.5f)) < 0.05f ? 0.96f : 2.0f;
+    };
+    size_t disc[2], wall[2];
+    for (int k = 0; k < 2; ++k) {
+        Settings settings = Voxel(0.04f);
+        settings.min_piece_vertices = k ? 60 : 1;
+        Engine engine(settings);
+        engine.Integrate(Render(scene), kNoColour, kIdentity);
+        disc[k] = wall[k] = 0;
+        for (const BlockMesh& b : engine.MeshChangedBlocks()) {
+            for (const glm::vec3& v : b.mesh.vertices) (v.z < 1.5f ? disc : wall)[k]++;
+            for (const glm::uvec3& t : b.mesh.triangles)
+                CHECK(std::max(t.x, std::max(t.y, t.z)) < b.mesh.vertices.size());
+            CHECK(b.mesh.normals.size() == b.mesh.vertices.size() && b.mesh.colours.size() == b.mesh.vertices.size());
+        }
+    }
+    CHECK(disc[0] > 0 && disc[1] == 0);
+    CHECK(wall[0] > 1000 && wall[1] == wall[0]);
+
+    // a disc that is large enough only as a whole stays, though each block has a small part of it
+    auto big = [](glm::vec2 r) { return glm::length(r) < 0.15f ? 0.96f : 0.0f; };
+    size_t all = 0, kept = 0, largest = 0;
+    for (int k = 0; k < 2; ++k) {
+        Settings settings = Voxel(0.04f);
+        settings.min_piece_vertices = k ? (int)largest + 1 : 1;
+        Engine engine(settings);
+        engine.Integrate(Render(big), kNoColour, kIdentity);
+        for (const BlockMesh& b : engine.MeshChangedBlocks()) {
+            (k ? kept : all) += b.mesh.vertices.size();
+            if (!k) largest = std::max(largest, b.mesh.vertices.size());
+        }
+    }
+    CHECK(largest > 0 && largest < all && kept == all);
+}
+
+static void TestBlockLimit() {
+    // a long walk past a wall: the map stays small, the preview keeps all of the wall
+    Settings limited = Voxel(0.04f);
+    limited.max_blocks = 150;
+    Engine engine(limited), whole(Voxel(0.04f));
+    Preview preview, expected;
+    size_t most = 0;
+    for (int i = 0; i < 200; ++i) {
+        const glm::mat4 pose = glm::translate(kIdentity, glm::vec3(0.1f * i, 0, 0));
+        engine.Integrate(Wall(1.5f), kNoColour, pose);
+        whole.Integrate(Wall(1.5f), kNoColour, pose);
+        Refresh(engine, preview);
+        Refresh(whole, expected);
+        most = std::max(most, engine.BlockCount());
+    }
+    printf("  at most %zu blocks instead of %zu\n", most, whole.BlockCount());
+    CHECK(whole.BlockCount() > 400);
+    CHECK(most < 230);  // the limit and what one frame adds
+    CHECK(std::fabs((double)Triangles(preview) / Triangles(expected) - 1) < 0.02);
+}
+
+static void TestExtendedColour() {
+    // the image covers the upper half only; its lowest row is green
+    std::vector<uint8_t> pixels(90 * 80 * 4, 100);
+    for (int u = 0; u < 90; ++u) { pixels[(79 * 90 + u) * 4] = 0; pixels[(79 * 90 + u) * 4 + 1] = 250; pixels[(79 * 90 + u) * 4 + 2] = 0; }
+    ColourImage image;
+    image.camera = kCamera;
+    image.data = pixels.data();
+    image.width = 90; image.height = 80; image.stride = 360; image.pixel_bytes = 4;
+    image.extend = true;
+    Engine engine(Voxel(0.02f));
+    for (int i = 0; i < 5; ++i) engine.Integrate(Wall(1), image, kIdentity);
+    size_t wrong = 0;
+    Mesh mesh = engine.FullMesh();
+    for (size_t i = 0; i < mesh.vertices.size(); ++i)
+        wrong += mesh.vertices[i].y > 0.05f && mesh.colours[i] != glm::u8vec4(0, 250, 0, 255);
+    CHECK(wrong == 0);
+    // once a picture shows the lower half, its colour replaces the borrowed one at once
+    std::vector<uint8_t> seen(90 * 160 * 4, 60);
+    image.data = seen.data();
+    image.height = 160;
+    engine.Integrate(Wall(1), image, kIdentity);
+    wrong = 0;
+    mesh = engine.FullMesh();
+    for (size_t i = 0; i < mesh.vertices.size(); ++i)
+        wrong += mesh.vertices[i].y > 0.05f && mesh.vertices[i].y < 0.7f && mesh.colours[i] != glm::u8vec4(60, 60, 60, 255);
+    CHECK(wrong == 0);
+}
+
+// Phones without a depth image: a few hundred tracked points on a wall must still give a surface.
+static void TestFeaturePoints() {
+    std::mt19937 random(2);
+    Engine engine(Voxel(0.04f));
+    for (int i = 0; i < 30; ++i) {
+        std::vector<glm::vec4> points;
+        for (int k = 0; k < 400; ++k) {
+            const float x = 0.9f * (random() / 4294967296.0f - 0.5f), y = 1.6f * (random() / 4294967296.0f - 0.5f);
+            points.emplace_back(1.5f * x, 1.5f * y, 1.5f, 0.5f);
+        }
+        const DepthMap map = DepthFromPoints(points.data(), points.size(), {1200, 1200, 545.5f, 965.5f});
+        engine.Integrate(map, kNoColour, kIdentity);
+    }
+    const Mesh mesh = engine.FullMesh();
+    float worst = 0;
+    for (const glm::vec3& v : mesh.vertices) worst = std::max(worst, std::fabs(v.z - 1.5f));
+    printf("  feature points cover %.0f %% of the wall\n", 100 * Area(mesh) / (0.9f * 1.6f * 1.5f * 1.5f));
+    CHECK(Area(mesh) > 0.5f * 0.9f * 1.6f * 1.5f * 1.5f && worst < 0.02f);
+}
+
+// A scan as the app makes it: a walk along a wall with a ball that disappears.
+struct Walk {
+    static glm::mat4 Pose(int i) { return glm::translate(kIdentity, glm::vec3(0.07f * i - 1, 0, 0)); }
+    static DepthMap Depth(int i) {
+        DepthMap map = Wall(1.5f + 0.01f * std::sin(i * 1.3f));
+        const DepthMap ball = Sphere(glm::vec3(0.1f, 0.05f, 1), 0.2f, Pose(i));
+        if (i < 12) for (size_t k = 0; k < map.depth.size(); ++k) if (ball.depth[k] > 0) map.depth[k] = ball.depth[k];
+        return map;
+    }
+    std::vector<std::string> stored;
+    void Go(LiveScan& scan, int to) {
+        while ((int)stored.size() < to) {
+            const int i = (int)stored.size();
+            std::vector<BlockMesh> changes = scan.Fuse(Depth(i), kNoColour, Pose(i));
+            CHECK(!changes.empty());
+            stored.push_back(LiveScan::Pack(changes));
+            scan.Remember(i, changes);
+            scan.Show(changes);
+        }
+    }
+};
+
+// Everything on the screen, block by block.
+static Preview Screen(const LiveScan& scan) {
+    Preview screen;
+    for (const auto& p : scan.Pieces()) {
+        size_t vertices = 0;
+        for (int i = 0; i < 8; ++i) {
+            const Mesh& m = p.second.blocks[i];
+            vertices += m.vertices.size();
+            if (!m.triangles.empty()) screen[p.first * 2 + glm::ivec3(i & 1, i >> 1 & 1, i >> 2)] = m;
+        }
+        const Mesh joined = p.second.Joined();
+        CHECK(vertices > 0 && joined.vertices.size() == vertices);
+        for (const glm::uvec3& t : joined.triangles) CHECK(std::max(t.x, std::max(t.y, t.z)) < vertices);
+    }
+    return screen;
+}
+
+static bool SameScreen(const Preview& a, const Preview& b) {
+    if (a.size() != b.size()) return false;
+    for (const auto& p : a) {
+        const auto other = b.find(p.first);
+        if (other == b.end() || !Same(p.second, other->second)) return false;
+    }
+    return true;
+}
+
+static void TestUndo() {
+    LiveScan scan(Voxel(0.04f));
+    Walk walk;
+    std::vector<Preview> screens;
+    for (int i = 0; i < 30; ++i) { walk.Go(scan, i + 1); screens.push_back(Screen(scan)); }
+    const auto read = [&](int frame) { return walk.stored.at(frame); };
+    const auto look = [&](int frame) { std::vector<BlockMesh> c = scan.LookBack(frame, read); scan.Show(c); };
+
+    // looking back shows exactly what was there, in any order; forward again too
+    for (int frame : {28, 11, 12, 0, -1, 5, 29}) {
+        look(frame);
+        CHECK(SameScreen(Screen(scan), frame < 0 ? Preview() : screens[frame]));
+    }
+    CHECK(scan.LookBack(29, read).empty());
+
+    // the scan goes on after a look back, then goes back for good: like a scan without the frames taken away
+    const auto undo = [&](int frames) {
+        scan.StartAgain();
+        for (int i = 0; i < frames; ++i) scan.FuseAgain(Walk::Depth(i), kNoColour, Walk::Pose(i));
+        std::vector<BlockMesh> all = scan.FinishAgain(frames);
+        scan.HideAll();
+        scan.Show(all);
+        walk.stored.resize(frames);
+    };
+    look(17);
+    undo(18);
+    const Preview again = Screen(scan);
+    size_t moved = 0;
+    CHECK(again.size() == screens[17].size());
+    for (const auto& p : again) {  // normals at block borders can be newer than they were
+        const auto before = screens[17].find(p.first);
+        moved += before == screens[17].end() || before->second.vertices != p.second.vertices || before->second.triangles != p.second.triangles;
+    }
+    CHECK(again.size() > 50 && moved == 0);
+    look(4);
+    CHECK(SameScreen(Screen(scan), screens[4]));
+    look(17);
+    CHECK(SameScreen(Screen(scan), screens[17]));
+    walk.Go(scan, 30);
+    CHECK(SameScreen(Screen(scan), screens[29]));
+    look(20);
+    CHECK(SameScreen(Screen(scan), screens[20]));
+
+    // all the way back, then a new scan
+    undo(0);
+    CHECK(scan.Pieces().empty() && scan.MemoryBytes() == 0 && scan.LookBack(-1, read).empty());
+    walk.Go(scan, 3);
+    CHECK(SameScreen(Screen(scan), screens[2]));
+}
+
+static void TestStoredChanges() {
+    LiveScan scan(Voxel(0.04f));
+    std::vector<BlockMesh> changes = scan.Fuse(Wall(1), kNoColour, kIdentity);
+    changes.push_back({BlockIndex(-3, 4, -5), Mesh()});
+    size_t vertices = 0;
+    for (const BlockMesh& b : changes) for (const glm::u8vec4& c : b.mesh.colours) { CHECK(c.a == 255); vertices++; }
+    CHECK(vertices > 0);
+    const std::string bytes = LiveScan::Pack(changes);
+    const std::vector<BlockMesh> back = LiveScan::Unpack(bytes);
+    CHECK(back.size() == changes.size());
+    for (size_t i = 0; i < back.size(); ++i) CHECK(back[i].block == changes[i].block && Same(back[i].mesh, changes[i].mesh));
+    for (size_t cut = 0; cut < bytes.size(); cut += 97) CHECK(LiveScan::Unpack(bytes.substr(0, cut)).size() < changes.size());
+    CHECK(LiveScan::Unpack(std::string(400, '\xff')).empty());
+
+    // no depth in range: nothing to keep
+    CHECK(scan.Fuse(DepthMap(), kNoColour, kIdentity).empty());
+    CHECK(scan.Fuse(Wall(50), kNoColour, kIdentity).empty());
+
+    // a new version after every change, so the graphics card gets the new mesh
+    scan.Show(changes);
+    std::map<std::tuple<int, int, int>, uint64_t> versions;
+    for (const auto& p : scan.Pieces()) versions[std::make_tuple(p.first.x, p.first.y, p.first.z)] = p.second.version;
+    changes = scan.Fuse(Wall(1.01f), kNoColour, kIdentity);
+    scan.Show(changes);
+    size_t newer = 0;
+    for (const auto& p : scan.Pieces()) newer += p.second.version != versions[std::make_tuple(p.first.x, p.first.y, p.first.z)];
+    CHECK(newer > 0);
+}
+
 int main() {
     const std::pair<const char*, void (*)()> tests[] = {
         {"plane", TestPlane}, {"sphere is closed", TestSphereIsClosed}, {"noise", TestNoise},
         {"thin board", TestThinBoard}, {"changed blocks", TestChangedBlocks},
         {"weights", TestWeights}, {"align", TestAlign}, {"growth", TestGrowth}, {"space clearing", TestSpaceClearing},
         {"small pieces", TestSmallPieces}, {"colour", TestColour}, {"depth from points", TestDepthFromPoints},
-        {"ARCore and AI depth in turn", TestDepthPairs}, {"threads", TestThreads}};
+        {"ARCore and AI depth in turn", TestDepthPairs}, {"threads", TestThreads},
+        {"no space clearing", TestKeepSpace}, {"small pieces in the preview", TestSmallPiecesLive},
+        {"block limit", TestBlockLimit}, {"colour beside the picture", TestExtendedColour},
+        {"feature points", TestFeaturePoints}, {"look back and undo", TestUndo}, {"stored changes", TestStoredChanges}};
     for (auto& test : tests) {
         printf("%s\n", test.first);
         test.second();

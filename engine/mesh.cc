@@ -152,6 +152,85 @@ void Engine::Extract(const Samples& s, float voxel, Mesh& mesh, std::vector<uint
     }
 }
 
+// Leaves out the pieces with fewer than min_piece_vertices, counted over all these blocks. A piece that
+// reaches into a block that is not among them may be part of more, so it stays.
+void Engine::DropSmallPieces(std::vector<BlockMesh>& blocks, const std::vector<std::vector<uint64_t>>& edge_ids) const {
+    std::vector<uint32_t> start(1, 0);  // number of each block's first vertex
+    for (const BlockMesh& b : blocks) start.push_back(start.back() + (uint32_t)b.mesh.vertices.size());
+    std::vector<uint32_t> parent(start.back());
+    std::iota(parent.begin(), parent.end(), 0);
+    auto piece = [&](uint32_t v) {
+        while (parent[v] != v) v = parent[v] = parent[parent[v]];
+        return v;
+    };
+
+    // The blocks that share a vertex: more than one if its voxel edge lies in a side of a block.
+    auto sharing = [](uint64_t id, BlockIndex* out) {
+        const int axis = (int)(id & 3);
+        const glm::ivec3 from = glm::ivec3((int)(id >> 42 & 0xFFFFF), (int)(id >> 22 & 0xFFFFF), (int)(id >> 2 & 0xFFFFF)) - (1 << 19);
+        int n = 1;
+        for (int k = 0; k < 3; ++k) out[0][k] = (from[k] - (from[k] & (kSide - 1))) / kSide;
+        for (int k = 0; k < 3; ++k) {
+            if (k == axis || from[k] & (kSide - 1)) continue;
+            for (int i = 0; i < n; ++i) { out[n + i] = out[i]; out[n + i][k]--; }
+            n *= 2;
+        }
+        return n;
+    };
+
+    BlockIndex at[4];
+    std::unordered_map<uint64_t, uint32_t> shared;
+    std::vector<char> repeated(parent.size(), 0);  // the same vertex was counted in another block
+    for (size_t b = 0; b < blocks.size(); ++b) {
+        for (const glm::uvec3& t : blocks[b].mesh.triangles) {
+            parent[piece(start[b] + t.y)] = piece(start[b] + t.x);
+            parent[piece(start[b] + t.z)] = piece(start[b] + t.x);
+        }
+        for (size_t v = 0; v < edge_ids[b].size(); ++v) {
+            if (sharing(edge_ids[b][v], at) == 1) continue;
+            const auto found = shared.emplace(edge_ids[b][v], start[b] + (uint32_t)v);
+            if (found.second) continue;
+            repeated[start[b] + v] = 1;
+            parent[piece(start[b] + (uint32_t)v)] = piece(found.first->second);
+        }
+    }
+    std::vector<int> size(parent.size(), 0);
+    for (uint32_t v = 0; v < parent.size(); ++v) size[piece(v)] += !repeated[v];
+
+    std::unordered_set<BlockIndex, BlockHash> here;
+    for (const BlockMesh& b : blocks) here.insert(b.block);
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        for (const auto& s : shared) {
+            const uint32_t p = piece(s.second);
+            if (size[p] >= settings_.min_piece_vertices) continue;
+            for (int i = sharing(s.first, at) - 1; i >= 0; --i)
+                if (!here.count(at[i]) && Find(at[i])) size[p] = settings_.min_piece_vertices;
+        }
+    }
+
+    for (size_t b = 0; b < blocks.size(); ++b) {
+        Mesh& mesh = blocks[b].mesh;
+        std::vector<uint32_t> renumber(mesh.vertices.size());
+        uint32_t kept = 0;
+        for (uint32_t v = 0; v < mesh.vertices.size(); ++v) {
+            if (size[piece(start[b] + v)] < settings_.min_piece_vertices) { renumber[v] = UINT32_MAX; continue; }
+            mesh.vertices[kept] = mesh.vertices[v];
+            mesh.normals[kept] = mesh.normals[v];
+            mesh.colours[kept] = mesh.colours[v];
+            renumber[v] = kept++;
+        }
+        if (kept == mesh.vertices.size()) continue;
+        mesh.vertices.resize(kept);
+        mesh.normals.resize(kept);
+        mesh.colours.resize(kept);
+        size_t triangles = 0;
+        for (const glm::uvec3& t : mesh.triangles)
+            if (renumber[t.x] != UINT32_MAX) mesh.triangles[triangles++] = glm::uvec3(renumber[t.x], renumber[t.y], renumber[t.z]);
+        mesh.triangles.resize(triangles);
+    }
+}
+
 std::vector<BlockMesh> Engine::MeshChangedBlocks() {
     std::vector<BlockMesh> result;
     std::vector<Samples> samples;  // of the blocks with a surface
@@ -169,7 +248,11 @@ std::vector<BlockMesh> Engine::MeshChangedBlocks() {
         }
         changed_.clear();
     }
-    for (size_t i = 0; i < samples.size(); ++i) Extract(samples[i], settings_.voxel, result[owner[i]].mesh, nullptr);
+    const bool filter = settings_.min_piece_vertices > 1;
+    std::vector<std::vector<uint64_t>> edge_ids(filter ? result.size() : 0);
+    for (size_t i = 0; i < samples.size(); ++i)
+        Extract(samples[i], settings_.voxel, result[owner[i]].mesh, filter ? &edge_ids[owner[i]] : nullptr);
+    if (filter) DropSmallPieces(result, edge_ids);
     return result;
 }
 

@@ -62,6 +62,25 @@ Grid FitGrid(const std::vector<float>& x) {
     return grid;
 }
 
+// Mean distance of the coordinates from their column, in columns: 0 on a grid, 0.25 for random points.
+float Misfit(const std::vector<float>& x, const Grid& grid) {
+    double sum = 0;
+    for (float v : x) {
+        const float n = (v - grid.first) / grid.pitch;
+        sum += std::fabs(n - std::round(n));
+    }
+    return (float)(sum / x.size());
+}
+
+Grid Cover(const std::vector<float>& x, float pitch) {
+    const auto range = std::minmax_element(x.begin(), x.end());
+    Grid grid;
+    grid.first = *range.first;
+    grid.pitch = std::max(pitch, (*range.second - *range.first) / kMaxSide);
+    grid.count = (int)std::lround((*range.second - *range.first) / grid.pitch) + 1;
+    return grid;
+}
+
 }  // namespace
 
 DepthMap DepthFromPoints(const glm::vec4* points, size_t count, const Camera& camera) {
@@ -79,7 +98,13 @@ DepthMap DepthFromPoints(const glm::vec4* points, size_t count, const Camera& ca
         usable.push_back(p);
     }
     if (usable.empty()) return map;
-    const Grid gu = FitGrid(us), gv = FitGrid(vs);
+    Grid gu = FitGrid(us), gv = FitGrid(vs);
+    if (Misfit(us, gu) > 0.15f || Misfit(vs, gv) > 0.15f) {  // no grid: about one pixel per point
+        const auto u = std::minmax_element(us.begin(), us.end()), v = std::minmax_element(vs.begin(), vs.end());
+        const float pitch = std::max(1.0f, std::sqrt((*u.second - *u.first) * (*v.second - *v.first) / us.size()));
+        gu = Cover(us, pitch);
+        gv = Cover(vs, pitch);
+    }
     map.width = gu.count;
     map.height = gv.count;
     map.camera.fx = camera.fx / gu.pitch;

@@ -6,7 +6,7 @@ set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 find_package(Threads REQUIRED)
 
-add_library(parallax_engine STATIC engine.cc mesh.cc align.cc depth_points.cc)
+add_library(parallax_engine STATIC engine.cc mesh.cc align.cc depth_points.cc live.cc)
 target_include_directories(parallax_engine PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}
                            ${CMAKE_CURRENT_SOURCE_DIR}/../third_party/glm)
 

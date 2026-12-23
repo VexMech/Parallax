@@ -36,6 +36,10 @@ struct Settings {
     float max_weight = 20.0f;   // cap of a voxel's weight: lower forgets moved things sooner
     float sure_depth = 0;       // farther depth counts less, by (sure_depth / depth)^2, as a phone measures it less
                                 // exactly (m); 0 = all depth counts the same
+    bool clear_space = true;    // voxels the camera sees through move back to "empty", so moved things disappear
+    int min_piece_vertices = 1; // MeshChangedBlocks leaves out loose pieces with fewer vertices
+    size_t max_blocks = 0;      // more blocks than this: the ones farthest from the camera are forgotten, which
+                                // MeshChangedBlocks does not report, so a preview keeps their mesh; 0 = no limit
 };
 
 // Pinhole camera in pixels: u = fx * x / z + cx. Camera axes: x right, y down, z forward.
@@ -57,6 +61,7 @@ struct ColourImage {
     int width = 0, height = 0;
     int stride = 0;                 // bytes from one row to the next one down (negative: bottom-up image)
     int pixel_bytes = 3;
+    bool extend = false;            // what lies beside the image gets its nearest pixel, until it is really seen
 };
 
 struct Mesh {
@@ -80,7 +85,7 @@ struct BlockHash {
 // Turns the points of one depth image (x, y, z in the camera frame, w = weight) back into that image.
 // The points must be samples of one regular pixel grid, as ARCore's depth and the AI depth are;
 // integrate them as two frames, not mixed. `camera` is the camera the points were made with, at any
-// resolution. Points of no regular grid still work, but may lose points that share a pixel.
+// resolution. Points of no regular grid (tracked features) give a coarse image, about one pixel per point.
 DepthMap DepthFromPoints(const glm::vec4* points, size_t count, const Camera& camera);
 
 // The depth image of a mesh as `camera` sees it; 0 = nothing there.
@@ -104,7 +109,7 @@ public:
     // They all show the same moment and share identical border vertices, so replacing exactly these
     // blocks leaves no cracks. A change of colour alone does not count. Left as they are, because it
     // hardly shows: normals at the border of an unchanged block can be slightly old, and at the edge of
-    // the map a single triangle can come late.
+    // the map a single triangle can come late. A small loose piece that reaches into an unchanged block stays.
     std::vector<BlockMesh> MeshChangedBlocks();
 
     // Everything as one mesh with shared vertices; connected pieces smaller than min_piece_area (m2)
@@ -124,8 +129,10 @@ private:
     bool Usable(float depth, float weight) const;
     Block* Find(const BlockIndex& index) const;
     void Allocate(const DepthMap& depth, const glm::mat4& camera_to_world);
+    void ForgetFarBlocks(const glm::vec3& camera);
     void Update(Block& block, const DepthMap& depth, const ColourImage& colour, const glm::mat4& world_to_camera);
     bool CopySamples(const BlockIndex& index, Samples& out) const;
+    void DropSmallPieces(std::vector<BlockMesh>& blocks, const std::vector<std::vector<uint64_t>>& edge_ids) const;
     static void Extract(const Samples& samples, float voxel, Mesh& mesh, std::vector<uint64_t>* edge_ids);
 
     const Settings settings_;
