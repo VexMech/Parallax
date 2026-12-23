@@ -155,6 +155,15 @@ differ by a few triangles. It now follows a small piece into the blocks next to 
 emulator: [`tools/live_check`](../../tools/live_check/run.ps1), debug and release library, all checks passed. ARCore doesn't run there, so
 a real scan with the phone in the hand is still to be tested.
 
+The same on the phone (S20 FE, release library, without ARCore or the display, 2026-12-23), all checks passed. "Frame" is the whole job of the scan thread for one
+depth frame, with writing the files; the screen never waited longer than 1 ms for it. The number of frames doesn't slow it down.
+
+| | frame, median / 90 % / longest | Undo |
+|---|---:|---:|
+| room, 281 frames, 4 cm | 12.7 / 17.1 / 22.9 ms | to 141 frames: 3.1 s |
+| room, 281 frames, 2 cm | 32.9 / 47.1 / 57.8 ms | to 141 frames: 5.0 s |
+| long scan, 684 frames, 4 cm | 12.1 / 18.3 / 23.9 ms | to 342 frames: 10.4 s |
+
 Raw numbers: [`results/live/`](results/live/).
 
 ## What was compared

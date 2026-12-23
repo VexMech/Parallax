@@ -904,8 +904,25 @@ is a copy of a scan put where a finished one is, with its marker. After every ro
 | storage really full | the scan stays in the app and the app asks; "Later" opens the list, "Try again" with free space saved the model, "Delete the scan" asks once more |
 | editor: select object, delete it, select three more times, save | each time only the part around the tap; saved with its textures |
 
-"Killed" is `am force-stop` or the app stopping itself (`debug.scanner.fail kill<N>`), not a real lack of memory. **Not done yet with this version: the same on the
-phone, a scan and a face scan with the phone in the hand, and the update of the installed app.** An app killed *during* the live scan, before Save, still loses the scan, as before.
+"Killed" is `am force-stop` or the app stopping itself (`debug.scanner.fail kill<N>`), not a real lack of memory. An app killed *during* the live scan, before Save, still loses the scan, as before.
+
+**The same on the phone** (S20 FE, Android 13, 2026-12-23, build e978aae installed over the version from 2026-12-22; settings and scans were still there). "Live scan"
+as above, the desk with 67 frames, debug build:
+
+| case | result |
+|---|---|
+| live scan | textured model, 50,343 triangles as on the PC, 24 s, 901 MB |
+| export of a dataset | the same, the dataset unchanged |
+| rebuild fails | model made the way the live scan does it, textured, and the dataset |
+| texturing fails | model without textures, and the dataset |
+| killed once while texturing | the same as "rebuild fails" |
+| killed while the model was copied | hidden half copy; at the next start it was copied again, complete |
+| killed 9 times in a row (Android opens the app again by itself) | the dataset, complete |
+| Home and back while working | one job, one result |
+| Cancel | the dataset |
+| 684 frames, release build | 335,886 triangles (rebuild 12.8 s), textured, 124 s, 1225 MB, 32 °C |
+
+**Not done yet: a scan and a face scan with the phone in the hand.** The live scan was only opened with the phone lying on its camera: 30 fps, "too dark".
 
 **Textures with 4 to 5 times more triangles.** Same texture settings, same Tango3DR texturing, both meshes made from the same frames:
 
