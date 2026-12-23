@@ -193,6 +193,7 @@ void Engine::Clear() {
     std::lock_guard<std::mutex> lock(mutex_);
     for (const auto& entry : blocks_) changed_.insert(entry.first);
     blocks_.clear();
+    left_out_.clear();
 }
 
 size_t Engine::BlockCount() const {

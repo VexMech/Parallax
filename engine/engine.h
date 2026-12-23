@@ -37,7 +37,8 @@ struct Settings {
     float sure_depth = 0;       // farther depth counts less, by (sure_depth / depth)^2, as a phone measures it less
                                 // exactly (m); 0 = all depth counts the same
     bool clear_space = true;    // voxels the camera sees through move back to "empty", so moved things disappear
-    int min_piece_vertices = 1; // MeshChangedBlocks leaves out loose pieces with fewer vertices
+    int min_piece_vertices = 1; // MeshChangedBlocks leaves out loose pieces with fewer vertices; for that it may
+                                // also return blocks next to the changed ones
     size_t max_blocks = 0;      // more blocks than this: the ones farthest from the camera are forgotten, which
                                 // MeshChangedBlocks does not report, so a preview keeps their mesh; 0 = no limit
 };
@@ -109,7 +110,7 @@ public:
     // They all show the same moment and share identical border vertices, so replacing exactly these
     // blocks leaves no cracks. A change of colour alone does not count. Left as they are, because it
     // hardly shows: normals at the border of an unchanged block can be slightly old, and at the edge of
-    // the map a single triangle can come late. A small loose piece that reaches into an unchanged block stays.
+    // the map a single triangle can come late.
     std::vector<BlockMesh> MeshChangedBlocks();
 
     // Everything as one mesh with shared vertices; connected pieces smaller than min_piece_area (m2)
@@ -132,13 +133,13 @@ private:
     void ForgetFarBlocks(const glm::vec3& camera);
     void Update(Block& block, const DepthMap& depth, const ColourImage& colour, const glm::mat4& world_to_camera);
     bool CopySamples(const BlockIndex& index, Samples& out) const;
-    void DropSmallPieces(std::vector<BlockMesh>& blocks, const std::vector<std::vector<uint64_t>>& edge_ids) const;
     static void Extract(const Samples& samples, float voxel, Mesh& mesh, std::vector<uint64_t>* edge_ids);
 
     const Settings settings_;
     mutable std::mutex mutex_;  // guards everything below
     std::unordered_map<BlockIndex, std::unique_ptr<Block>, BlockHash> blocks_;
     std::unordered_set<BlockIndex, BlockHash> changed_;
+    std::unordered_set<uint64_t> left_out_;  // vertices in the sides of blocks (edge ids) that belong to small pieces
 };
 
 }  // namespace parallax

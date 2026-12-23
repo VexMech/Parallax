@@ -548,6 +548,34 @@ static void TestSmallPiecesLive() {
         }
     }
     CHECK(largest > 0 && largest < all && kept == all);
+
+    // a scan in which specks come, grow, shrink and go: the preview always is the whole mesh without the small pieces
+    Settings settings = Voxel(0.03f);
+    settings.min_piece_vertices = 25;
+    Engine engine(settings);
+    Preview preview;
+    std::mt19937 random(3);
+    size_t left_out = 0;
+    for (int i = 0; i < 60; ++i) {
+        const glm::vec2 a(0.8f * (random() / 4294967296.0f - 0.5f), 1.4f * (random() / 4294967296.0f - 0.5f));
+        const float radius = 0.02f + 0.1f * (random() / 4294967296.0f);
+        const glm::mat4 pose = glm::translate(kIdentity, glm::vec3(0.02f * (i % 7), 0, 0));
+        engine.Integrate(Render([&](glm::vec2 r) { return glm::length(r - a) < radius ? 1.2f : r.x > 0 ? 2.0f : 0.0f; }), kNoColour, pose);
+        Refresh(engine, preview);
+        // the whole mesh, in pieces
+        const Mesh full = engine.FullMesh(0);
+        std::vector<uint32_t> parent(full.vertices.size());
+        for (uint32_t v = 0; v < parent.size(); ++v) parent[v] = v;
+        auto root = [&](uint32_t v) { while (parent[v] != v) v = parent[v] = parent[parent[v]]; return v; };
+        for (const glm::uvec3& t : full.triangles) { parent[root(t.y)] = root(t.x); parent[root(t.z)] = root(t.x); }
+        std::vector<int> size(parent.size(), 0);
+        for (uint32_t v = 0; v < parent.size(); ++v) size[root(v)]++;
+        size_t expected = 0;
+        for (const glm::uvec3& t : full.triangles) expected += size[root(t.x)] >= 25;
+        CHECK(Triangles(preview) == expected);
+        left_out += full.triangles.size() - expected;
+    }
+    CHECK(left_out > 100);
 }
 
 static void TestBlockLimit() {

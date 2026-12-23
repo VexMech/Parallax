@@ -152,75 +152,129 @@ void Engine::Extract(const Samples& s, float voxel, Mesh& mesh, std::vector<uint
     }
 }
 
-// Leaves out the pieces with fewer than min_piece_vertices, counted over all these blocks. A piece that
-// reaches into a block that is not among them may be part of more, so it stays.
-void Engine::DropSmallPieces(std::vector<BlockMesh>& blocks, const std::vector<std::vector<uint64_t>>& edge_ids) const {
-    std::vector<uint32_t> start(1, 0);  // number of each block's first vertex
-    for (const BlockMesh& b : blocks) start.push_back(start.back() + (uint32_t)b.mesh.vertices.size());
-    std::vector<uint32_t> parent(start.back());
-    std::iota(parent.begin(), parent.end(), 0);
-    auto piece = [&](uint32_t v) {
+namespace {
+// The blocks that share a vertex: more than one if its voxel edge lies in a side of a block.
+int BlocksOf(uint64_t edge_id, BlockIndex* out) {
+    const int axis = (int)(edge_id & 3), side = Engine::kSide;
+    const glm::ivec3 from = glm::ivec3((int)(edge_id >> 42 & 0xFFFFF), (int)(edge_id >> 22 & 0xFFFFF), (int)(edge_id >> 2 & 0xFFFFF)) - (1 << 19);
+    int n = 1;
+    for (int k = 0; k < 3; ++k) out[0][k] = (from[k] - (from[k] & (side - 1))) / side;
+    for (int k = 0; k < 3; ++k) {
+        if (k == axis || from[k] & (side - 1)) continue;
+        for (int i = 0; i < n; ++i) { out[n + i] = out[i]; out[n + i][k]--; }
+        n *= 2;
+    }
+    return n;
+}
+
+// The connected pieces of the meshes of some blocks (union-find).
+struct Pieces {
+    std::vector<uint32_t> start;                    // number of each block's first vertex
+    std::vector<uint32_t> parent;
+    std::vector<int> size;                          // of a piece, at its root
+    std::unordered_map<uint64_t, uint32_t> shared;  // the vertices in the sides of blocks, by edge
+
+    uint32_t Root(uint32_t v) {
         while (parent[v] != v) v = parent[v] = parent[parent[v]];
         return v;
-    };
-
-    // The blocks that share a vertex: more than one if its voxel edge lies in a side of a block.
-    auto sharing = [](uint64_t id, BlockIndex* out) {
-        const int axis = (int)(id & 3);
-        const glm::ivec3 from = glm::ivec3((int)(id >> 42 & 0xFFFFF), (int)(id >> 22 & 0xFFFFF), (int)(id >> 2 & 0xFFFFF)) - (1 << 19);
-        int n = 1;
-        for (int k = 0; k < 3; ++k) out[0][k] = (from[k] - (from[k] & (kSide - 1))) / kSide;
-        for (int k = 0; k < 3; ++k) {
-            if (k == axis || from[k] & (kSide - 1)) continue;
-            for (int i = 0; i < n; ++i) { out[n + i] = out[i]; out[n + i][k]--; }
-            n *= 2;
-        }
-        return n;
-    };
-
-    BlockIndex at[4];
-    std::unordered_map<uint64_t, uint32_t> shared;
-    std::vector<char> repeated(parent.size(), 0);  // the same vertex was counted in another block
-    for (size_t b = 0; b < blocks.size(); ++b) {
-        for (const glm::uvec3& t : blocks[b].mesh.triangles) {
-            parent[piece(start[b] + t.y)] = piece(start[b] + t.x);
-            parent[piece(start[b] + t.z)] = piece(start[b] + t.x);
-        }
-        for (size_t v = 0; v < edge_ids[b].size(); ++v) {
-            if (sharing(edge_ids[b][v], at) == 1) continue;
-            const auto found = shared.emplace(edge_ids[b][v], start[b] + (uint32_t)v);
+    }
+    void Join(uint32_t a, uint32_t b) {
+        a = Root(a); b = Root(b);
+        if (a == b) return;
+        parent[b] = a;
+        size[a] += size[b];
+    }
+    void Add(const Mesh& mesh, const std::vector<uint64_t>& edge_ids) {
+        const uint32_t first = (uint32_t)parent.size();
+        start.push_back(first);
+        parent.resize(first + edge_ids.size());
+        std::iota(parent.begin() + first, parent.end(), first);
+        size.resize(parent.size(), 1);
+        BlockIndex at[4];
+        for (uint32_t v = first; v < parent.size(); ++v) {
+            if (BlocksOf(edge_ids[v - first], at) == 1) continue;
+            const auto found = shared.emplace(edge_ids[v - first], v);
             if (found.second) continue;
-            repeated[start[b] + v] = 1;
-            parent[piece(start[b] + (uint32_t)v)] = piece(found.first->second);
+            size[v] = 0;  // counted in the other block
+            Join(found.first->second, v);
         }
+        for (const glm::uvec3& t : mesh.triangles) { Join(first + t.x, first + t.y); Join(first + t.x, first + t.z); }
     }
-    std::vector<int> size(parent.size(), 0);
-    for (uint32_t v = 0; v < parent.size(); ++v) size[piece(v)] += !repeated[v];
+};
+}  // namespace
 
-    std::unordered_set<BlockIndex, BlockHash> here;
-    for (const BlockMesh& b : blocks) here.insert(b.block);
+std::vector<BlockMesh> Engine::MeshChangedBlocks() {
+    const int smallest = settings_.min_piece_vertices;
+    std::vector<BlockMesh> result;
+    std::vector<std::vector<uint64_t>> edge_ids;
+    std::unordered_set<BlockIndex, BlockHash> listed;
+    Pieces pieces;
+    size_t changed = 0;
+    for (size_t done = 0;;) {
+        std::vector<Samples> samples;  // of the blocks with a surface
+        std::vector<size_t> owner;     // whose they are in `result`
+        {
+            // all copied at once, or a frame fused halfway would leave gaps between blocks
+            std::lock_guard<std::mutex> lock(mutex_);
+            if (!done) {
+                for (const BlockIndex& index : changed_) result.push_back({index, Mesh()});
+                if (smallest > 1) listed = std::move(changed_);
+                changed_.clear();
+                changed = result.size();
+            }
+            // Also the blocks that a piece reaches into, if it looks too small so far, or if it was left out
+            // there because it was too small then.
+            BlockIndex at[4];
+            for (const auto& s : pieces.shared)
+                for (int i = BlocksOf(s.first, at) - 1; i >= 0; --i)
+                    if (!listed.count(at[i]) && Find(at[i]) && (pieces.size[pieces.Root(s.second)] < smallest || left_out_.count(s.first))) {
+                        listed.insert(at[i]);
+                        result.push_back({at[i], Mesh()});
+                    }
+            samples.reserve(result.size() - done);
+            for (size_t i = done; i < result.size(); ++i) {
+                samples.emplace_back();
+                if (CopySamples(result[i].block, samples.back())) owner.push_back(i);
+                else samples.pop_back();
+            }
+        }
+        if (result.size() == done) break;
+        edge_ids.resize(result.size());
+        for (size_t i = 0; i < samples.size(); ++i)
+            Extract(samples[i], settings_.voxel, result[owner[i]].mesh, smallest > 1 ? &edge_ids[owner[i]] : nullptr);
+        if (smallest <= 1) return result;
+        for (; done < result.size(); ++done) pieces.Add(result[done].mesh, edge_ids[done]);
+    }
+
+    // Leave out the small ones. A block that did not change is only returned if this changes something there.
+    std::vector<char> same(result.size(), 0);
     {
+        BlockIndex at[4];
         std::lock_guard<std::mutex> lock(mutex_);
-        for (const auto& s : shared) {
-            const uint32_t p = piece(s.second);
-            if (size[p] >= settings_.min_piece_vertices) continue;
-            for (int i = sharing(s.first, at) - 1; i >= 0; --i)
-                if (!here.count(at[i]) && Find(at[i])) size[p] = settings_.min_piece_vertices;
+        for (size_t b = changed; b < result.size(); ++b) {
+            same[b] = 1;
+            for (size_t v = 0; v < edge_ids[b].size() && same[b]; ++v)
+                if (BlocksOf(edge_ids[b][v], at) > 1)
+                    same[b] = (pieces.size[pieces.Root(pieces.start[b] + (uint32_t)v)] < smallest) == (left_out_.count(edge_ids[b][v]) > 0);
+        }
+        for (const auto& s : pieces.shared) {
+            if (pieces.size[pieces.Root(s.second)] < smallest) left_out_.insert(s.first);
+            else left_out_.erase(s.first);
         }
     }
-
-    for (size_t b = 0; b < blocks.size(); ++b) {
-        Mesh& mesh = blocks[b].mesh;
-        std::vector<uint32_t> renumber(mesh.vertices.size());
+    size_t returned = 0;
+    for (size_t b = 0; b < result.size(); ++b) {
+        if (same[b]) continue;
+        Mesh& mesh = result[b].mesh;
+        std::vector<uint32_t> renumber(mesh.vertices.size(), UINT32_MAX);
         uint32_t kept = 0;
         for (uint32_t v = 0; v < mesh.vertices.size(); ++v) {
-            if (size[piece(start[b] + v)] < settings_.min_piece_vertices) { renumber[v] = UINT32_MAX; continue; }
+            if (pieces.size[pieces.Root(pieces.start[b] + v)] < smallest) continue;
             mesh.vertices[kept] = mesh.vertices[v];
             mesh.normals[kept] = mesh.normals[v];
             mesh.colours[kept] = mesh.colours[v];
             renumber[v] = kept++;
         }
-        if (kept == mesh.vertices.size()) continue;
         mesh.vertices.resize(kept);
         mesh.normals.resize(kept);
         mesh.colours.resize(kept);
@@ -228,31 +282,10 @@ void Engine::DropSmallPieces(std::vector<BlockMesh>& blocks, const std::vector<s
         for (const glm::uvec3& t : mesh.triangles)
             if (renumber[t.x] != UINT32_MAX) mesh.triangles[triangles++] = glm::uvec3(renumber[t.x], renumber[t.y], renumber[t.z]);
         mesh.triangles.resize(triangles);
+        if (returned != b) result[returned] = std::move(result[b]);
+        returned++;
     }
-}
-
-std::vector<BlockMesh> Engine::MeshChangedBlocks() {
-    std::vector<BlockMesh> result;
-    std::vector<Samples> samples;  // of the blocks with a surface
-    std::vector<size_t> owner;     // whose they are in `result`
-    {
-        // all copied at once, or a frame fused halfway would leave gaps between blocks
-        std::lock_guard<std::mutex> lock(mutex_);
-        result.reserve(changed_.size());
-        samples.reserve(changed_.size());
-        for (const BlockIndex& index : changed_) {
-            samples.emplace_back();
-            if (CopySamples(index, samples.back())) owner.push_back(result.size());
-            else samples.pop_back();
-            result.push_back({index, Mesh()});
-        }
-        changed_.clear();
-    }
-    const bool filter = settings_.min_piece_vertices > 1;
-    std::vector<std::vector<uint64_t>> edge_ids(filter ? result.size() : 0);
-    for (size_t i = 0; i < samples.size(); ++i)
-        Extract(samples[i], settings_.voxel, result[owner[i]].mesh, filter ? &edge_ids[owner[i]] : nullptr);
-    if (filter) DropSmallPieces(result, edge_ids);
+    result.resize(returned);
     return result;
 }
 
