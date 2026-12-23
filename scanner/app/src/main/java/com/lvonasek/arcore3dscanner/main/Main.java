@@ -271,7 +271,7 @@ public class Main extends AbstractActivity implements View.OnClickListener,
         boolean rebuilt = (attempt == 1) && AiDepth.rebuild(this, mesh, Math.min(0.02, Math.abs(mRes)), limit);
         if (!rebuilt && !ScanStore.copyModel(new File(frames, "model.obj"), mesh) && (attempt < 3)) {
           JNI.onUndoButtonClicked(false, false);
-          if (!JNI.save(mesh.getAbsolutePath().getBytes()))
+          if (JNI.save(mesh.getAbsolutePath().getBytes()) <= 0)
             IO.deleteRecursive(mesh);
         }
         boolean textured = (attempt < 3) && mesh.exists() &&
@@ -879,7 +879,7 @@ public class Main extends AbstractActivity implements View.OnClickListener,
     }
   }
 
-  /** False if nothing happened because the storage is full: the scan can go on. */
+  /** False if nothing was saved (storage full, or no face in view): the scan can go on. */
   private boolean save()
   {
     //save GPS coordinate
@@ -896,19 +896,23 @@ public class Main extends AbstractActivity implements View.OnClickListener,
         e.printStackTrace();
       }
     }
-    mViewCamera = -1;
 
     ScanStore store = getStore();
     File scan = getTempPath();
 
     //save face scan
     if (isFaceModeOn(this)) {
-      JNI.onToggleButtonClicked(false);
       File model = new File(store.prepareResult(scan), "model" + Exporter.EXT_OBJ);
+      int size;
       boolean saved;
-      do
-        saved = JNI.save(model.getAbsolutePath().getBytes()) && store.setModel(scan, model, false);
-      while (!saved && ScanStore.freeReserve(scan));
+      do {
+        size = JNI.save(model.getAbsolutePath().getBytes());
+        saved = (size > 0) && store.setModel(scan, model, false);
+      } while (!saved && (size != 0) && ScanStore.freeReserve(scan));
+      if (size == 0) {
+        Toast.makeText(this, R.string.no_face, Toast.LENGTH_LONG).show();
+        return false; //the face scan just goes on
+      }
       if (!saved)
         return showNotSaved();
       Service.restart();
@@ -919,12 +923,13 @@ public class Main extends AbstractActivity implements View.OnClickListener,
     boolean later = isPostProcessLaterOn(this);
     if (!store.mark(scan, later ? ScanStore.DATASET : ScanStore.PROCESS, "0"))
       return showNotSaved();
+    mViewCamera = -1;
     Service.process(getString(R.string.saving), this, null, () -> {
       JNI.onToggleButtonClicked(false);
       mGLView.stop();
       finish();
       File live = new File(scan, "live" + Exporter.EXT_OBJ);
-      if (JNI.save(live.getAbsolutePath().getBytes()))
+      if (JNI.save(live.getAbsolutePath().getBytes()) > 0)
         IO.rename(live, new File(scan, "model" + Exporter.EXT_OBJ)); //complete
       else
         IO.deleteRecursive(live); //no surface, or the storage is full: it is made from the frames

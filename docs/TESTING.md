@@ -850,7 +850,7 @@ and one rule: **a scan stays in app storage until its result is complete in Docu
   again, delete, or later.
 - 2 MB are reserved when a scan starts, so it can be marked as "to be saved" even when it filled the storage. If even that fails, the scan stays
   open on the screen and a message says not to close the app. A face scan has no pictures to make it again from, so it stays open until the
-  model itself is written.
+  model itself is written. With no face in view nothing is saved, a message says so, and the face scan goes on.
 - Only one job runs at a time; leaving the app and coming back shows the running one. No import starts during a job, and no job during an import.
 
 **After an update from a version before 2026-12-23**, [`main/OldScans.java`](../scanner/app/src/main/java/com/lvonasek/arcore3dscanner/main/OldScans.java)

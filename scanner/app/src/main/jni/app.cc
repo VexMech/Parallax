@@ -632,7 +632,7 @@ namespace oc {
         reconstruction.binder_.Release();
     }
 
-    bool App::Save(std::string filename) {
+    int App::Save(std::string filename) {
         reconstruction.binder_.Acquire();
         //all queued dataset writes reach the files before anything reads or moves them
         //(the CSV exporters below, Java's dataset copy, the next process); before
@@ -640,23 +640,24 @@ namespace oc {
         if (reconstruction.dataset) reconstruction.dataset->Flush();
         reconstruction.render_mutex_.lock();
         int count = 0;
-        bool written;
+        bool written = true;
         if (ar && ar->IsFaceMode()) {
             Mesh face;
             {
                 std::lock_guard<std::mutex> ar_lock(ar_mutex_);
                 face = ar->GetFace();
             }
-            count = face.vertices.size();
             face.image = reconstruction.frame_image;
+            count = face.image ? face.vertices.size() : 0;
+            if (count > 0) {
+                std::string name = filename.substr(0, filename.size() - 4) + "_face.jpg";
+                face.image->SetName(name);
+                written = face.image->Write(name);
 
-            std::string name = filename.substr(0, filename.size() - 4) + "_face.jpg";
-            face.image->SetName(name);
-            written = face.image->Write(name);
-
-            reconstruction.scene.static_meshes_.clear();
-            reconstruction.scene.static_meshes_.push_back(face);
-            written = File3d(filename, true).WriteModel(reconstruction.scene.static_meshes_) && written;
+                //not into the scene: the image is deleted with the next frame
+                std::vector<Mesh> model(1, face);
+                written = File3d(filename, true).WriteModel(model) && written;
+            }
         } else {
             for (Mesh& m : reconstruction.scene.static_meshes_)
                 m.Destroy();
@@ -690,7 +691,7 @@ namespace oc {
         }
         reconstruction.render_mutex_.unlock();
         reconstruction.binder_.Release();
-        return written && (count != 0);
+        return written ? count : -1;
     }
 
     bool App::SaveWithTextures(std::string filename) {
@@ -1131,9 +1132,9 @@ Java_com_lvonasek_arcore3dscanner_main_JNI_optimize(JNIEnv* env, jclass, jbyteAr
     app.Optimize(jbyteArray2string(env, name));
 }
 
-JNIEXPORT jboolean JNICALL
+JNIEXPORT jint JNICALL
 Java_com_lvonasek_arcore3dscanner_main_JNI_save(JNIEnv* env, jclass, jbyteArray name) {
-    return (jboolean)app.Save(jbyteArray2string(env, name));
+    return app.Save(jbyteArray2string(env, name));
 }
 
 JNIEXPORT jboolean JNICALL

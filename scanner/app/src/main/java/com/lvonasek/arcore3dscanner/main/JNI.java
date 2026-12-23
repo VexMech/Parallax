@@ -52,8 +52,8 @@ public class JNI
   // Optimize 3D model (object's only)
   public static native void optimize(byte[] name);
 
-  // Save current 3D model
-  public static native boolean save(byte[] name);
+  /** Saves the current 3D model. Returns the number of vertices, 0 if there is nothing to save, -1 if it could not be written. */
+  public static native int save(byte[] name);
 
   // Save current 3D model with textures (editor usage)
   public static native boolean saveWithTextures(byte[] name);

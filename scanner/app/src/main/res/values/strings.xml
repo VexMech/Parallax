@@ -159,6 +159,7 @@
     <string name="import_scans_failed" tools:ignore="MissingTranslation">No folder picker is available on this phone.</string>
     <string name="import_scans_not_started" tools:ignore="MissingTranslation">The import could not be started.</string>
     <string name="scan_not_saved" tools:ignore="MissingTranslation">A scan could not be saved to Documents/Parallax. Is the storage full? The scan is kept in the app until it is saved.</string>
+    <string name="no_face" tools:ignore="MissingTranslation">No face in view. Keep the face in the picture, then save again.</string>
     <string name="scan_not_saved_open" tools:ignore="MissingTranslation">The scan could not be saved, because the storage is full. Do not close the app: free some storage, come back and save again.</string>
     <string name="scan_not_saved_delete" tools:ignore="MissingTranslation">Delete the scan</string>
     <string name="try_again" tools:ignore="MissingTranslation">Try again</string>
