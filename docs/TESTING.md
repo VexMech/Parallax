@@ -1055,6 +1055,9 @@ than two playbacks of one version do; most of it is a shift of the whole model b
 single short wait (0.25 s) is possible right after Clear, when the new scan makes its first anchors. "Show anchors during scanning" now shows only
 these few anchors.
 
+If no anchor is tracked any more, the scan waits as it did before the fix (`UpdateAnchor` returns false and makes no new anchors) until one is
+tracked again or Clear is tapped; the scan by hand with lost tracking should look at this case.
+
 **Still to do by hand:** one normal scan with the camera, a scan where tracking is lost and found again, and a face scan (it does not use the changed code).
 
 Logs, numbers and scripts: `scans/20261223_freezes/` (not in git).
