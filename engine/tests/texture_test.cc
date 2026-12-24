@@ -91,6 +91,17 @@ static Photo Blurred(const Photo& photo, int r) {
     return out;
 }
 
+// Mean over 2 r + 1 pixels along x, as if the phone had turned.
+static Photo Smeared(const Photo& photo, int r) {
+    Photo out = photo;
+    for (int y = 0; y < photo.height; ++y) for (int x = 0; x < photo.width; ++x) for (int k = 0; k < 3; ++k) {
+        int sum = 0;
+        for (int dx = -r; dx <= r; ++dx) sum += photo.rgb[(size_t)(y * photo.width + glm::clamp(x + dx, 0, photo.width - 1)) * 3 + k];
+        out.rgb[(size_t)(y * photo.width + x) * 3 + k] = (uint8_t)(sum / (2 * r + 1));
+    }
+    return out;
+}
+
 // The colour of the page at a place of a triangle, given by the weights of its corners.
 static glm::vec3 PageAt(const TexturedMesh& mesh, size_t t, const glm::vec3& w) {
     const glm::uvec3 i = mesh.uv_triangles[t];
@@ -320,7 +331,6 @@ static void TestSharpness() {
     const Mesh scene = Scene();
     std::vector<View> views = Cameras();
     const auto blurred = [](int v) { return v % 2 == 1; };
-    for (int v = 0; v < (int)views.size(); ++v) views[v].sharpness = blurred(v) ? 40.0f : 100.0f;
     TextureSettings settings;
     settings.page_size = 1024;
     TexturedMesh out;
@@ -332,6 +342,150 @@ static void TestSharpness() {
     for (int v : out.view) if (v >= 0) bad += blurred(v), ++all;
     printf("  %.1f %% of the triangles have a blurred photo\n", 100.0 * bad / all);
     CHECK(bad < all / 20);
+}
+
+// Two passes over the same place: first slow, then fast and nearer, so that all photos of that one are smeared alike and
+// comparing each with those before and after it shows nothing. Without a pattern only the speed tells them apart.
+static void TestFastPass() {
+    printf("a fast pass, nearer than the slow one\n");
+    const Mesh scene = Scene();
+    const int slow = 9;
+    std::vector<View> views = Cameras();
+    for (int i = 0; i < slow; ++i) {
+        views[i].time = 100 + 0.9 * i;
+        View view = views[i];
+        view.time = 200 + 0.1 * i;
+        view.camera_to_world[3].z = 0.4f;
+        views.push_back(view);
+    }
+    TextureSettings settings;
+    settings.page_size = 1024;
+    settings.align = false;
+    TexturedMesh out;
+    for (int kind = 0; kind < 4; ++kind) {  // pattern and speed, only the pattern, only the speed, thirty fast passes and only the pattern
+        if (kind == 1) for (View& view : views) view.time = -1;
+        if (kind == 2) for (int i = 0; i < 2 * slow; ++i) views[i].time = i < slow ? 100 + 0.9 * i : 200 + 0.1 * (i - slow);
+        if (kind == 3) {
+            for (int i = slow; i < 30 * slow; ++i) views.push_back(views[i]);
+            for (View& view : views) view.time = -1;
+        }
+        CHECK(MakeTextures(scene, views, settings, [&](int v, int shrink, Photo& photo) {
+            photo = Take(views[v], shrink);
+            if (v >= slow) photo = Smeared(photo, 24 / shrink);
+            if (kind == 2) std::fill(photo.rgb.begin(), photo.rgb.end(), (uint8_t)128);
+            return true;
+        }, kQuiet, out));
+        size_t bad = 0, all = 0;  // where both passes show it
+        for (size_t t = 0; t < out.triangles.size(); ++t) {
+            const glm::vec3 p = Middle(out, t);
+            if (out.view[t] < 0 || std::fabs(p.x) > 1 || std::fabs(p.y) > 0.6f) continue;
+            bad += out.view[t] >= slow;
+            ++all;
+        }
+        printf("  %.1f %% of the triangles have a smeared photo\n", 100.0 * bad / all);
+        CHECK(all > 1000 && bad < all / 20);
+    }
+}
+
+// A small picture on a plain wall. The grain of the photos is all there is to see on the wall, and the nearer a photo, the
+// more grain per metre: if that counted as detail, the nearer, smeared pass would be the sharper one.
+static void TestGrain() {
+    printf("grain on a plain wall\n");
+    std::vector<glm::vec3> corners;
+    Grid(corners, {-1.5f, -1}, {1.5f, 1}, kWall, 75, 50);
+    const Mesh scene = Weld(corners);
+    const int slow = 9;
+    std::vector<View> views = Cameras();
+    for (int i = 0; i < slow; ++i) {
+        views.push_back(views[i]);
+        views.back().camera_to_world[3].z = 0.4f;
+    }
+    const float half = 0.25f;  // of the picture (m)
+    TextureSettings settings;
+    settings.page_size = 1024;
+    settings.align = false;
+    TexturedMesh out;
+    for (const float light : {25.0f, 60.0f, 120.0f}) for (const float grain : {1.0f, 2.0f, 3.0f}) {
+        CHECK(MakeTextures(scene, views, settings, [&](int v, int shrink, Photo& photo) {
+            const View& view = views[v];
+            photo.width = view.width / shrink;
+            photo.height = view.height / shrink;
+            photo.rgb.clear();
+            for (int y = 0; y < photo.height; ++y) for (int x = 0; x < photo.width; ++x) {
+                const glm::vec2 at = (glm::vec2(x, y) + 0.5f) * (float)shrink - 0.5f;
+                const glm::vec3 from(view.camera_to_world[3]);
+                const glm::vec3 ray = glm::mat3(view.camera_to_world) * glm::vec3((at.x - view.camera.cx) / view.camera.fx, (at.y - view.camera.cy) / view.camera.fy, 1);
+                const glm::vec3 p = from + ray * ((kWall - from.z) / ray.z);
+                const bool picture = std::max(std::fabs(p.x), std::fabs(p.y)) <= half;
+                const float value = light * (picture ? 1 + 0.5f * std::sin(p.x * 60) * std::cos(p.y * 50) : 1);
+                photo.rgb.insert(photo.rgb.end(), 3, (uint8_t)(value + 0.5f));
+            }
+            if (v >= slow) photo = Smeared(photo, 24 / shrink);
+            std::mt19937 random(v);  // the grain comes after the smear
+            std::normal_distribution<float> any(0, grain);
+            for (size_t i = 0; i < photo.rgb.size(); i += 3)
+                photo.rgb[i] = photo.rgb[i + 1] = photo.rgb[i + 2] = (uint8_t)glm::clamp(photo.rgb[i] + any(random) + 0.5f, 0.0f, 255.0f);
+            return true;
+        }, kQuiet, out));
+        size_t bad = 0, all = 0;
+        for (size_t t = 0; t < out.triangles.size(); ++t) {
+            const glm::vec3 p = Middle(out, t);
+            if (out.view[t] < 0 || std::max(std::fabs(p.x), std::fabs(p.y)) > half) continue;
+            bad += out.view[t] >= slow;
+            ++all;
+        }
+        printf("  brightness %.0f, grain %.0f: %.1f %% of the picture has a smeared photo\n", light, grain, 100.0 * bad / all);
+        CHECK(all > 200 && bad < all / 20);
+    }
+}
+
+// A part of a board in front of the wall is missing in the mesh. The photos from the front show that part of the board and are
+// the best ones by all else; it must not be painted on the wall behind. Photos from the side see the wall there.
+static void TestHole() {
+    printf("a hole in the mesh\n");
+    const float board = 1.6f, left = -0.5f, end = -0.1f, right = 0.1f, half = 0.5f;  // the mesh ends at `end`, the board at `right`
+    std::vector<glm::vec3> corners;
+    Grid(corners, {-1.5f, -1}, {1.5f, 1}, kWall, 75, 50);
+    Grid(corners, {left, -half}, {end, half}, board, 10, 25);
+    const int front = 4;
+    std::vector<View> views;
+    for (int i = 0; i < 7; ++i) {
+        View view = Cameras()[4];
+        const bool side = i >= front;
+        const float angle = side ? -0.61f : 0;
+        view.camera_to_world[0] = glm::vec4(std::cos(angle), 0, -std::sin(angle), 0);
+        view.camera_to_world[2] = glm::vec4(std::sin(angle), 0, std::cos(angle), 0);
+        view.camera_to_world[3] = side ? glm::vec4(1.4f, 0.05f * (i - 5), 0, 1) : glm::vec4(0.03f * (i - 1.5f), 0, 0, 1);
+        views.push_back(view);
+    }
+    TextureSettings settings;
+    settings.align = false;
+    TexturedMesh out;
+    CHECK(MakeTextures(Weld(corners), views, settings, [&](int v, int shrink, Photo& photo) {
+        const View& view = views[v];
+        const glm::vec3 from(view.camera_to_world[3]);
+        photo.width = view.width / shrink;
+        photo.height = view.height / shrink;
+        photo.rgb.clear();
+        for (int y = 0; y < photo.height; ++y) for (int x = 0; x < photo.width; ++x) {
+            const glm::vec2 at = (glm::vec2(x, y) + 0.5f) * (float)shrink - 0.5f;
+            const glm::vec3 ray = glm::mat3(view.camera_to_world) * glm::vec3((at.x - view.camera.cx) / view.camera.fx, (at.y - view.camera.cy) / view.camera.fy, 1);
+            const glm::vec3 near = from + ray * ((board - from.z) / ray.z), far = from + ray * ((kWall - from.z) / ray.z);
+            const bool on = near.x >= left && near.x <= right && std::fabs(near.y) <= half;
+            const glm::vec3 colour = Paint(on ? near : far, on);
+            for (int k = 0; k < 3; ++k) photo.rgb.push_back((uint8_t)(colour[k] + 0.5f));
+        }
+        return true;
+    }, kQuiet, out));
+    size_t bad = 0, all = 0;
+    for (size_t t = 0; t < out.triangles.size(); ++t) {
+        const glm::vec3 p = Middle(out, t);
+        if (p.z < 1.9f || p.x < -0.1f || p.x > 0.1f || std::fabs(p.y) > 0.4f) continue;
+        bad += out.view[t] < front;
+        ++all;
+    }
+    printf("  %.1f %% of the wall behind the hole shows the board\n", 100.0 * bad / all);
+    CHECK(all > 100 && bad < all / 20);
 }
 
 // A thing in front of a large triangle, which none of its corners and not its middle shows.
@@ -728,7 +882,7 @@ static void TestFile() {
 }
 
 int main(int argc, char** argv) {
-    const std::pair<const char*, void (*)()> tests[] = {{"colours", TestColours}, {"exposure", TestExposure}, {"seams", TestSeams}, {"fade", TestFade}, {"passer", TestPasserBy}, {"sharp", TestSharpness},
+    const std::pair<const char*, void (*)()> tests[] = {{"colours", TestColours}, {"exposure", TestExposure}, {"seams", TestSeams}, {"fade", TestFade}, {"passer", TestPasserBy}, {"sharp", TestSharpness}, {"fast", TestFastPass}, {"grain", TestGrain}, {"hole", TestHole},
         {"large", TestLargeTriangles}, {"places", TestPlaces}, {"pattern", TestPattern}, {"broken", TestBrokenPhotos}, {"needles", TestNeedles}, {"specks", TestSpecks},
         {"tiny", TestTinyPieces}, {"few", TestFewPages}, {"pack", TestPack}, {"simplify", TestSimplify}, {"file", TestFile}};
     for (const auto& test : tests) if (argc < 2 || !std::strcmp(argv[1], test.first)) test.second();

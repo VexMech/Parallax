@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """Does a textured model look like the photos of its scan, allowing small shifts?
 
-  python tools/engine_eval/texture_match.py DATASET a.obj b.obj ... [--frames 10] [--shift 16]
+  python tools/engine_eval/texture_match.py DATASET a.obj b.obj ... [--frames 10] [--shift 16] [--steady]
 
-Each model is drawn from the place of some of the photos (texture_view.py). Every 12 cm or so of the picture (64 x 64 photo
+Each model is drawn from the place of some of the photos (texture_view.py): evenly spaced ones, or with --steady the one of
+each tenth (--frames) of the scan during which the phone moved least. A blurred photo is a bad judge: a sharp texture matches it worse. Every 12 cm or so of the picture (64 x 64 photo
 pixels) with some contrast is compared with the photo at the best of all shifts up to 16 pixels (--shift). Printed per model:
   match  mean correlation (1 = the same picture). Blur, double images and seams make it lower; colour and exposure do not
   bad    share of the places below 0.5
@@ -15,12 +16,24 @@ from scipy.ndimage import uniform_filter
 from PIL import Image
 from texture_view import camera, draw
 
-ap = argparse.ArgumentParser(); ap.add_argument('dataset'); ap.add_argument('models', nargs='+'); ap.add_argument('--frames', type=int, default=10); ap.add_argument('--shift', type=int, default=16)
+ap = argparse.ArgumentParser(); ap.add_argument('dataset'); ap.add_argument('models', nargs='+'); ap.add_argument('--frames', type=int, default=10); ap.add_argument('--shift', type=int, default=16); ap.add_argument('--steady', action='store_true')
 a = ap.parse_args()
 n, W, H = map(int, open(a.dataset + '/state.txt').read().split()[:3])
 S, B, R = 0.5, 32, a.shift // 2
 total = {p: [[], []] for p in a.models}
-for f in np.linspace(0, n - 1, a.frames + 2).astype(int)[1:-1]:
+
+def steady():
+    """The photo of each part of the scan with the least turn (rad/s) + movement (m/s) between the photos before and after."""
+    ok = [i for i in range(n) if all(os.path.exists('%s/%08d%s' % (a.dataset, i, e)) for e in ('.mat', '.tms', '.jpg'))]
+    M = {i: camera(a.dataset, i)[0] for i in ok}; time = {i: float(open('%s/%08d.tms' % (a.dataset, i)).read().split()[0]) for i in ok}
+    speed = {}
+    for i in ok:
+        if i - 1 not in M or i + 1 not in M: continue
+        A, C = M[i - 1], M[i + 1]; turn = np.arccos(np.clip((np.sum(A[:3, :3] * C[:3, :3]) - 1) / 2, -1, 1))
+        speed[i] = (turn + np.linalg.norm(A[:3, 3] - C[:3, 3])) / max(time[i + 1] - time[i - 1], 1e-3)
+    return [min(part, key=speed.get) for part in np.array_split(sorted(speed), a.frames) if len(part)]
+
+for f in steady() if a.steady else np.linspace(0, n - 1, a.frames + 2).astype(int)[1:-1]:
     if not os.path.exists('%s/%08d.mat' % (a.dataset, f)): continue
     M, K, turn = camera(a.dataset, f); size = (int(W * S), int(H * S))
     photo = np.asarray(Image.open('%s/%08d.jpg' % (a.dataset, f)).convert('L').resize(size, Image.BOX), np.float32)

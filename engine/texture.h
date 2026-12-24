@@ -25,7 +25,7 @@ struct View {
     Camera camera;              // in pixels of the full photo
     int width = 0, height = 0;  // of the full photo; 0: leave this photo out
     glm::mat4 camera_to_world{1.0f};
-    float sharpness = -1;       // compared with the photos before and after it; negative: unknown
+    double time = -1;           // when it was taken (s); negative: unknown
     glm::vec3 gain{1.0f};       // its colours are multiplied by this first, e.g. to undo a known exposure
 };
 
@@ -65,8 +65,8 @@ using LoadPhoto = std::function<bool(int view, int shrink, Photo& photo)>;
 enum class TextureStep { kAlign, kLook, kPlan, kPaint };
 using TextureProgress = std::function<void(TextureStep step, int done, int count)>;
 
-// The photos are read one by one, three times: small to align and to compare them,
-// then in full those that are used. The mesh must have
+// The photos are read one by one, up to four times: small to align them, to see how sharp they are and to compare
+// them, then in full those that are used. The mesh must have
 // shared vertices, triangles counter-clockwise seen from outside. False: it has no triangles, or doesn't fit in the pages.
 bool MakeTextures(const Mesh& mesh, const std::vector<View>& views, const TextureSettings& settings, const LoadPhoto& load,
                   const TextureProgress& progress, TexturedMesh& out);

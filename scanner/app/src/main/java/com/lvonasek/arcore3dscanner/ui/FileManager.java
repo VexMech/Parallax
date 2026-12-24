@@ -100,12 +100,25 @@ public class FileManager extends AbstractActivity implements View.OnClickListene
     int columns = 3;
     SharedPreferences pref = PreferenceManager.getDefaultSharedPreferences(this);
     columns = pref.getInt(getString(R.string.pref_layout), columns);
+    useMoreTextures(pref);
 
     mAdapter = new FileAdapter(this, columns);
     mList.setOnTouchListener((view, event) -> {
       mAdapter.forwardTouch(event);
       return false;
     });
+  }
+
+  /** Up to 8 textures (fewer with little memory) instead of 4, once: 4 was only the old default. Later choices stay. */
+  private void useMoreTextures(SharedPreferences pref)
+  {
+    String done = "more_textures", key = getString(R.string.pref_textures);
+    if (pref.getBoolean(done, false))
+      return;
+    SharedPreferences.Editor e = pref.edit().putBoolean(done, true);
+    if (pref.getString(key, "4").equals("4"))
+      e.putString(key, "-1");
+    e.apply();
   }
 
   @Override
