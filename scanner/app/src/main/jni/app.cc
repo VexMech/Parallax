@@ -731,26 +731,26 @@ namespace oc {
         reconstruction.binder_.Release();
     }
 
-    bool App::Texturize(std::string input, std::string output, bool poisson) {
+    Textured App::Texturize(std::string input, std::string output, bool poisson) {
         LOGI("Texturize: start (poisson %d)", poisson);
         reconstruction.binder_.Acquire();
         reconstruction.dataset->Flush(); //postproc/texturize.cc reads the photos directly
         reconstruction.render_mutex_.lock();
         reconstruction.lost = false;
         reconstruction.scan->Clear();
-        bool ok = false;
+        Textured result = Textured::kNone;
         if (DebugFailure("texturize")) {
             Errors::Report("debug.scanner.fail texturize", 0);
         } else {
             TextureOptions options = textureOptions_;
             options.poisson = poisson;
-            ok = oc::Texturize(reconstruction.dataset, input, output, options,
-                               [this](const std::string& text) { reconstruction.SetProgress(text); });
+            result = oc::Texturize(reconstruction.dataset, input, output, options,
+                                   [this](const std::string& text) { reconstruction.SetProgress(text); });
         }
-        LOGI("Texturize: done (%s)", ok ? "ok" : "failed");
+        LOGI("Texturize: done (%s)", result == Textured::kGood ? "ok" : result == Textured::kCoarse ? "coarse" : "failed");
         reconstruction.render_mutex_.unlock();
         reconstruction.binder_.Release();
-        return ok;
+        return result;
     }
 
     bool App::DebugFailure(const char* what) {
@@ -1054,9 +1054,9 @@ Java_com_lvonasek_arcore3dscanner_main_JNI_setTextureParams(JNIEnv*, jclass, jin
     app.SetTextureParams(detail, res, count);
 }
 
-JNIEXPORT jboolean JNICALL
+JNIEXPORT jint JNICALL
 Java_com_lvonasek_arcore3dscanner_main_JNI_texturize(JNIEnv* env, jclass, jbyteArray input, jbyteArray output, jboolean poisson) {
-  return (jboolean) app.Texturize(jbyteArray2string(env, input), jbyteArray2string(env, output), poisson);
+  return (jint) app.Texturize(jbyteArray2string(env, input), jbyteArray2string(env, output), poisson);
 }
 
 JNIEXPORT void JNICALL

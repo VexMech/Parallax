@@ -61,9 +61,11 @@ public class JNI
   // Set parameters of texturing
   public static native void setTextureParams(int detail, int res, int count);
 
-  // Texturize 3D model
-  // False: no textured model was written (the native error is in takeError()).
-  public static native boolean texturize(byte[] input, byte[] output, boolean poisson);
+  // Texturize 3D model. The native error of the first two is in takeError().
+  public static final int TEXTURED_NONE = 0;   // no textured model was written
+  public static final int TEXTURED_COARSE = 1; // it shows little of the photos: keep the scan
+  public static final int TEXTURED_GOOD = 2;
+  public static native int texturize(byte[] input, byte[] output, boolean poisson);
 
   // Debug builds: failures to force for tests ("texturize"), from debug.scanner.fail.
   public static native void setDebugFailures(byte[] value);

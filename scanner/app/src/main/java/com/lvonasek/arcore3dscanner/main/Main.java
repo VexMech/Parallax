@@ -282,11 +282,12 @@ public class Main extends AbstractActivity implements View.OnClickListener,
           if (JNI.save(mesh.getAbsolutePath().getBytes()) <= 0)
             IO.deleteRecursive(mesh);
         }
-        boolean textured = (attempt < 3) && mesh.exists() &&
-                JNI.texturize(mesh.getAbsolutePath().getBytes(), model.getAbsolutePath().getBytes(), poisson);
-        if (!textured)
+        int textured = JNI.TEXTURED_NONE;
+        if ((attempt < 3) && mesh.exists())
+          textured = JNI.texturize(mesh.getAbsolutePath().getBytes(), model.getAbsolutePath().getBytes(), poisson);
+        if (textured == JNI.TEXTURED_NONE)
           model = mesh;
-        complete = rebuilt && textured;
+        complete = rebuilt && (textured == JNI.TEXTURED_GOOD);
       }
       if (!complete)
         Log.e(TAG, "Not everything worked (attempt " + attempt + "): saving " + model.getName());

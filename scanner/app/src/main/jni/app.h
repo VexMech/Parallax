@@ -41,7 +41,7 @@ namespace oc {
         void SetTextureParams(int detail, int res, int count);
         /** Textures `input` into `output`. False (error reported via Errors) when there is
          *  no textured output; the input model is left as it was. */
-        bool Texturize(std::string input, std::string output, bool poisson);
+        Textured Texturize(std::string input, std::string output, bool poisson);
         /** Debug builds: failures to force for tests (debug.scanner.fail, see Main). */
         void SetDebugFailures(const std::string& value);
         bool DebugFailure(const char* what);

@@ -19,10 +19,12 @@ namespace oc {
      * world frame) with engine/texture.h and writes `output` (OBJ), its .mtl and its textures <output>_<n>.png, turned by
      * the dataset's yaw. `output` is complete or not there at all.
      *
-     * A photo that can't be read is reported (Errors) and left out. False (reported too): there is no textured model.
+     * A photo that can't be read is reported (Errors) and left out. kNone (reported too): there is no textured model, also
+     * if no photo got onto it. kCoarse (reported too): there is one, but it shows little of the photos; keep the scan.
      * `progress` gets the texts for JNI.getEvent.
      */
-    bool Texturize(Dataset* dataset, const std::string& input, const std::string& output, const TextureOptions& options,
+    enum class Textured { kNone, kCoarse, kGood };  // the same numbers in JNI.java
+    Textured Texturize(Dataset* dataset, const std::string& input, const std::string& output, const TextureOptions& options,
                    const std::function<void(const std::string&)>& progress);
 }
 

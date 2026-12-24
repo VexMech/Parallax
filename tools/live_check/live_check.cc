@@ -8,6 +8,7 @@
 #include <map>
 #include <thread>
 #include <dirent.h>
+#include <malloc.h>
 #include <sys/stat.h>
 #include <tuple>
 #include <unistd.h>
@@ -96,22 +97,40 @@ static double PeakMemory() {
     return kb / 1024;
 }
 
+static double Memory() {  // now (MB), after giving back what is free
+    mallopt(M_PURGE, 0);
+    double kb = 0;
+    char line[256];
+    if (FILE* file = fopen("/proc/self/status", "r")) {
+        while (fgets(line, sizeof(line), file)) sscanf(line, "VmRSS: %lf", &kb);
+        fclose(file);
+    }
+    return kb / 1024;
+}
+
 // The model after the scan: our mesh, then the photos on it. Kept in `folder` for run.ps1 -Results.
 static void Textures(Reconstruction& r, const std::string& folder) {
     mkdir(folder.c_str(), 0755);
     std::string error;
     RebuildOptions rebuild;
     rebuild.output = folder + "/mesh.obj";
-    double t0 = Now();
+    double t0 = Now(), before = Memory();
+    PeakMemory();
     CHECK(Rebuild(&r, rebuild, &error));
-    printf("rebuild: %.1f s\n", (Now() - t0) / 1000);
+    printf("rebuild: %.1f s, %.0f MB before, at most %.0f MB\n", (Now() - t0) / 1000, before, PeakMemory());
+    r.binder_.Acquire();  // as App::Texturize
+    r.render_mutex_.lock();
+    r.scan->Clear();
+    r.render_mutex_.unlock();
+    r.binder_.Release();
     const std::string broken = r.dataset->GetFileName(3, ".jpg");
-    for (int run = 0; run < 3; ++run) {
-        const std::string output = folder + (run == 0 ? "/model.obj" : run == 1 ? "/poisson.obj" : "/broken.obj");
+    for (int run = 0; run < 4; ++run) {
+        const std::string output = folder + (run == 0 ? "/model.obj" : run == 1 ? "/poisson.obj" : run == 2 ? "/single.obj" : "/broken.obj");
         TextureOptions options;
         options.poisson = run == 1;
-        options.simplify = run == 2 ? 10 : 1;
-        if (run == 2) {  // as stored by an old version, and with a broken photo
+        options.max_pages = run == 2 ? 1 : 4;
+        options.simplify = run == 3 ? 10 : 1;
+        if (run == 3) {  // as stored by an old version, and with a broken photo
             truncate(broken.c_str(), 5000);
             for (int i = 0; i < Frames(r); ++i) {
                 double info[6];
@@ -123,12 +142,30 @@ static void Textures(Reconstruction& r, const std::string& folder) {
         const int errors = Errors::Count();
         std::string last;
         std::map<std::string, int> steps;
+        std::string memory, step;  // the most in each step
+        double most = 0;
+        int shown = 0;
+        before = Memory();
         PeakMemory();
         t0 = Now();
-        CHECK(Texturize(r.dataset, rebuild.output, output, options, [&](const std::string& text) { last = text; ++steps[text.substr(0, text.find(' '))]; }));
-        printf("textures (%s): %.1f s, at most %.0f MB\n", output.c_str(), (Now() - t0) / 1000, PeakMemory());
-        CHECK(Errors::Count() == errors + (run == 2) && last.empty());
-        CHECK(steps["ANALYSE"] == 2 * Frames(r) && steps["UNWRAP"] == 1 && steps["CONVERT"] == 1 && steps["IMAGE"] > 0);
+        CHECK(Texturize(r.dataset, rebuild.output, output, options, [&](const std::string& text) {
+            last = text;
+            const std::string now = text.substr(0, text.find(' '));
+            ++steps[now];
+            if (now == "ANALYSE") {  // counts up; with many photos some numbers are left out
+                int done = 0, count = 0;
+                sscanf(text.c_str(), "ANALYSE %d/%d", &done, &count);
+                CHECK(done > shown && done <= count && count == 2 * Frames(r));
+                shown = done;
+            }
+            if (now == step) return;
+            const double peak = PeakMemory();
+            if (!step.empty()) memory += " " + step + " " + std::to_string((int)peak), most = std::max(most, peak);
+            step = now;
+        }) == Textured::kGood);
+        printf("textures (%s): %.1f s, %.0f MB before, at most %.0f MB:%s\n", output.c_str(), (Now() - t0) / 1000, before, most, memory.c_str());
+        CHECK(Errors::Count() == errors + (run == 3) && last.empty());
+        CHECK(shown == 2 * Frames(r) && steps["UNWRAP"] == 1 && steps["CONVERT"] == 1 && steps["IMAGE"] > 0);
         // as the app's viewer and export read it
         std::vector<Mesh> parts;
         File3d(output, false).ReadModel(INT_MAX, parts);
@@ -141,10 +178,26 @@ static void Textures(Reconstruction& r, const std::string& folder) {
         }
         CHECK(corners > 1000);
         printf("  %zu triangles, %zu pages\n", corners / 3, parts.size() - 1);
+        CHECK((int)parts.size() - 1 <= options.max_pages);
+        for (Mesh& m : parts) m.Destroy();
     }
     TextureOptions options;
-    CHECK(!Texturize(r.dataset, folder + "/none.obj", folder + "/x.obj", options, [](const std::string&) {}));
-    CHECK(!Texturize(r.dataset, rebuild.output, folder + "/none/x.obj", options, [](const std::string&) {}));
+    const auto quiet = [](const std::string&) {};
+    CHECK(Texturize(r.dataset, folder + "/none.obj", folder + "/x.obj", options, quiet) == Textured::kNone);
+    CHECK(Texturize(r.dataset, rebuild.output, folder + "/none/x.obj", options, quiet) == Textured::kNone);
+    if (Frames(r) < 100) {  // textures that say nothing must not replace the scan
+        const auto photos = [&](const std::string& from, const std::string& to) {
+            for (int i = 0; i < Frames(r); ++i) CHECK(!rename((r.dataset->GetFileName(i, ".jpg") + from).c_str(), (r.dataset->GetFileName(i, ".jpg") + to).c_str()));
+        };
+        photos("", ".away");
+        CHECK(Texturize(r.dataset, rebuild.output, folder + "/x.obj", options, quiet) == Textured::kNone);
+        photos(".away", "");
+        options.page_size = 128;
+        options.max_pages = 1;
+        options.simplify = 10;
+        const std::string few = folder + "/few.obj";
+        CHECK(Texturize(r.dataset, rebuild.output, few, options, quiet) == Textured::kCoarse && access(few.c_str(), F_OK) == 0);
+    }
     CHECK(access((folder + "/x.obj").c_str(), F_OK) != 0);
     // nothing but models, materials and textures is left
     DIR* files = opendir(folder.c_str());
@@ -248,6 +301,10 @@ int main(int argc, char** argv) {
         CHECK(colours ? grey < vertices / 10 : grey == vertices);
     }
 
+    size_t own = 0;  // the copies for the checks here: most of the memory so far
+    for (Shape& shape : shapes) for (const auto& s : shape) own += s.second.capacity() * sizeof(glm::vec3);
+    printf("live scan, Undo: at most %.0f MB, of that %.0f MB of this test\n", PeakMemory(), own / 1048576.0);
+    shapes.resize(5);
     Textures(r, std::string(argv[2]) + "/model");
 
     // back to the start, then a new scan; the same with Clear

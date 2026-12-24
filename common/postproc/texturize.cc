@@ -17,6 +17,7 @@ namespace oc {
 
     namespace {
         const float kPoissonSimplify = 5;   // Poisson makes a smooth surface, it needs no more
+        const float kTooCoarse = 0.01f;     // m; with larger texture pixels the photos can hardly be recognized
 
         double Seconds() {
             struct timespec t;
@@ -128,21 +129,21 @@ namespace oc {
             return views;
         }
 
-        bool Run(Dataset* dataset, const std::string& input, const std::string& output, const TextureOptions& options,
+        Textured Run(Dataset* dataset, const std::string& input, const std::string& output, const TextureOptions& options,
                  const std::function<void(const std::string&)>& progress) {
             const double start = Seconds();
             progress("MERGE");
             parallax::Mesh mesh = ReadMesh(input);
             if (mesh.triangles.empty()) {
                 Errors::Report("texturize: empty model", 0);
-                return false;
+                return Textured::kNone;
             }
             if (options.poisson) {
                 progress("POISSON");
                 mesh = Close(mesh, output + "-closed");
                 if (mesh.triangles.empty()) {
                     Errors::Report("texturize: poisson", 0);
-                    return false;
+                    return Textured::kNone;
                 }
             }
             if (options.simplify > 1) {
@@ -175,7 +176,11 @@ namespace oc {
             parallax::TexturedMesh textured;
             if (!parallax::MakeTextures(mesh, views, settings, load, show, textured)) {
                 Errors::Report("texturize: no room on the pages", options.max_pages);
-                return false;
+                return Textured::kNone;
+            }
+            if (textured.views_used == 0) {
+                Errors::Report("texturize: no photo on the model", (int)views.size());
+                return Textured::kNone;
             }
 
             progress("CONVERT");
@@ -183,35 +188,37 @@ namespace oc {
             for (int i = 0; i < (int)textured.pages.size(); i++)
                 if (!WritePage(textured.pages[i], folder + parallax::PageName(output, i), options.poisson)) {
                     Errors::Report("texturize: writing a texture failed", errno);
-                    return false;
+                    return Textured::kNone;
                 }
             const float yaw = glm::radians(dataset->ReadYaw()), s = glm::sin(-yaw), c = glm::cos(-yaw);
             if (!parallax::WriteObj(textured, output, glm::mat3(s, 0, c, 0, 1, 0, -c, 0, s))) {
                 Errors::Report("texturize: writing the model failed", errno);
-                return false;
+                return Textured::kNone;
             }
-            LOGI("Texturize: %zu triangles, %d of %zu photos, %d pieces on %zu pages, %.2f mm per pixel, %.1f s", textured.triangles.size(),
-                 textured.views_used, views.size(), textured.charts, textured.pages.size(), textured.texel * 1000, Seconds() - start);
-            return true;
+            LOGI("Texturize: %zu triangles, %d of %zu photos, %d pieces on %zu pages, %.2f mm per pixel, simplified %.0f, %.1f s", textured.triangles.size(),
+                 textured.views_used, views.size(), textured.charts, textured.pages.size(), textured.texel * 1000, textured.simplified, Seconds() - start);
+            if (textured.texel <= kTooCoarse) return Textured::kGood;
+            Errors::Report("texturize: textures too coarse (mm)", (int)(textured.texel * 1000));
+            return Textured::kCoarse;
         }
     }
 
-    bool Texturize(Dataset* dataset, const std::string& input, const std::string& output, const TextureOptions& options,
+    Textured Texturize(Dataset* dataset, const std::string& input, const std::string& output, const TextureOptions& options,
                    const std::function<void(const std::string&)>& progress) {
-        bool ok = false;
+        Textured result = Textured::kNone;
         try {
-            ok = Run(dataset, input, output, options, progress);
+            result = Run(dataset, input, output, options, progress);
         } catch (const std::exception& e) {   // mostly std::bad_alloc
             LOGE("Texturize failed: %s", e.what());
             Errors::Report("texturize", 0);
         }
-        if (!ok) {
+        if (result == Textured::kNone) {
             remove(output.c_str());
             const std::string folder = output.substr(0, output.find_last_of('/') + 1);
             for (int i = 0; i < options.max_pages; i++)
                 remove((folder + parallax::PageName(output, i)).c_str());
         }
         progress("");
-        return ok;
+        return result;
     }
 }
