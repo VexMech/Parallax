@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cmath>
+#include <functional>
 #include <random>
 #include <thread>
 
@@ -140,11 +141,12 @@ public:
         : mesh_(mesh), views_(views), places_(places), sights_(views.size()), change_(views.size(), {0, 0, 0, 0, 0, 0}) {}
 
     void Run(const LoadPhoto& load, const std::function<void(int)>& progress) {
+        progress_ = progress;
         MakePoints();
         std::vector<Grey> coarse(views_.size()), fine(views_.size());
         Photo photo;
         for (int v = 0; v < (int)views_.size(); ++v) {
-            progress(v + 1);
+            Show((v + 1.0) / views_.size() / 3);
             if (views_[v].width <= 0 || views_[v].height <= 0) continue;
             if (!load(v, kShrink, photo) || photo.width < 16 || photo.height < 16) continue;
             std::vector<float> grey((size_t)photo.width * photo.height), half;
@@ -236,7 +238,14 @@ private:
                 if (sights_[v].size() < 100) return;
                 bend ? Bend((int)v, images[v], sum, weight) : Move((int)v, images[v], sum, weight);
             });
+            Show(1 / 3.0 + 2 / 3.0 * ++rounds_ / (kCoarseRounds + kFineRounds + kBendRounds));
         }
+    }
+
+    // Reading the photos and the rounds take longest: both are shown, as if they were photos.
+    void Show(double part) {
+        const int now = (int)std::ceil(part * views_.size() - 1e-6);
+        if (now > shown_) progress_(shown_ = now);
     }
 
     glm::vec2 OnImage(size_t v, uint32_t point, const Grey& image) const {
@@ -327,6 +336,8 @@ private:
     }
 
     const Mesh& mesh_;
+    std::function<void(int)> progress_;
+    int shown_ = 0, rounds_ = 0;
     const std::vector<View>& views_;
     std::vector<PhotoPlace>& places_;
     std::vector<glm::vec3> points_, normals_;

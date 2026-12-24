@@ -11,7 +11,7 @@ namespace oc {
         float simplify = 1;     // about this many times fewer triangles; 1: all of them
         int page_size = 2048;   // pixels
         int max_pages = 4;
-        bool poisson = false;   // close the surface first; the invented parts become transparent
+        bool poisson = false;   // close the surface first; what no photo sees becomes transparent
     };
 
     /**

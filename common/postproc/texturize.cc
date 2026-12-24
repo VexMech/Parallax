@@ -51,15 +51,16 @@ namespace oc {
             return (fclose(file) == 0) && ok;
         }
 
-        // A closed surface made from the mesh; empty if that fails.
-        parallax::Mesh Close(const parallax::Mesh& mesh, const std::string& path) {
+        // A closed surface made from the mesh; empty if that fails. Uses files starting with `base`.
+        parallax::Mesh Close(const parallax::Mesh& mesh, const std::string& base) {
+            const std::string path = base + ".obj";
             parallax::Mesh closed;
             if (WriteMesh(parallax::Simplify(mesh, kPoissonSimplify), path)) {
                 Poisson().Process(path);
                 closed = ReadMesh(path);
             }
-            for (const char* end : {"", "-before_poisson.ply", "-after_poisson.ply"})
-                remove((path + end).c_str());
+            for (const char* end : {".obj", ".mtl", ".obj-before_poisson.ply", ".obj-after_poisson.ply"})
+                remove((base + end).c_str());
             return closed;
         }
 
@@ -138,7 +139,7 @@ namespace oc {
             }
             if (options.poisson) {
                 progress("POISSON");
-                mesh = Close(mesh, output + "-closed.obj");
+                mesh = Close(mesh, output + "-closed");
                 if (mesh.triangles.empty()) {
                     Errors::Report("texturize: poisson", 0);
                     return false;

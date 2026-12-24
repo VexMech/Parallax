@@ -7,6 +7,7 @@
 #include <cstdio>
 #include <map>
 #include <thread>
+#include <dirent.h>
 #include <sys/stat.h>
 #include <tuple>
 #include <unistd.h>
@@ -95,7 +96,15 @@ static void Textures(Reconstruction& r, const std::string& folder) {
         TextureOptions options;
         options.poisson = run == 1;
         options.simplify = run == 2 ? 10 : 1;
-        if (run == 2) truncate(broken.c_str(), 5000);
+        if (run == 2) {  // as stored by an old version, and with a broken photo
+            truncate(broken.c_str(), 5000);
+            for (int i = 0; i < Frames(r); ++i) {
+                double info[6];
+                CHECK(r.dataset->ReadFrameInfo(i, info) == 6);
+                const std::string time = std::to_string(info[0]);
+                CHECK(Dataset::WriteFile(r.dataset->GetFileName(i, ".tms"), time.c_str(), time.size()));
+            }
+        }
         const int errors = Errors::Count();
         std::string last;
         std::map<std::string, int> steps;
@@ -121,9 +130,17 @@ static void Textures(Reconstruction& r, const std::string& folder) {
     CHECK(!Texturize(r.dataset, folder + "/none.obj", folder + "/x.obj", options, [](const std::string&) {}));
     CHECK(!Texturize(r.dataset, rebuild.output, folder + "/none/x.obj", options, [](const std::string&) {}));
     CHECK(access((folder + "/x.obj").c_str(), F_OK) != 0);
+    // nothing but models, materials and textures is left
+    DIR* files = opendir(folder.c_str());
+    while (dirent* file = readdir(files)) {
+        const std::string name = file->d_name;
+        CHECK(name[0] == '.' || name.find("closed") == std::string::npos);
+    }
+    closedir(files);
 }
 
 int main(int argc, char** argv) {
+    setvbuf(stdout, nullptr, _IOLBF, 0);  // line by line, also through adb
     if (argc < 3) { fprintf(stderr, "live_check DATASET OUTPUT_DIR [voxel 0.04]\n"); return 2; }
     Dataset from(argv[1]);
     int n = 0, w, h;

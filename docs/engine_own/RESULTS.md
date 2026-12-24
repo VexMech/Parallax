@@ -136,7 +136,7 @@ How it was measured: [`texture_detail.py`](../../tools/engine_eval/texture_detai
 [`seams.py`](../../tools/engine_eval/seams.py) (difference of the colours 2 mm left and right of an edge, 0 to 255). `texture_detail.py` also prints how well detail lies where
 ARCore's poses put it. That number is low for ours, on purpose: the photos were moved.
 
-**The settings:** number of pages and "simplify" work as before. "Poisson" also: the surface it invents is transparent. **"Photos analysis" is
+**The settings:** number of pages and "simplify" work as before. "Poisson" also: it closes the holes, and what no photo sees there is transparent. **"Photos analysis" is
 gone**: it compared the photos first and left out bad ones, which now always happens.
 
 ## The live scan (what is on the screen while scanning)

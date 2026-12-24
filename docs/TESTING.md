@@ -1018,6 +1018,23 @@ It checks every frame, the textured model (also with Poisson, with fewer triangl
 stages `depth, fusion, texture frame, show`), time of Undo after a long scan, pause and resume, Undo with its preview and Clear by hand, face mode,
 the live colours, and saving with a failed rebuild (`debug.scanner.fail rebuild`).
 
+### Our own textures (branch `claude/angry-shamir-dd72b4`, 2026-12-23)
+
+`common/postproc/texturize.cc` with `engine/texture.h` puts the photos on the model. Tango3DR is not called any more. It needs no graphics context, so it
+also runs in the emulator. Numbers and pictures: [engine_own/RESULTS.md](engine_own/RESULTS.md).
+
+- **PC:** `engine\build.ps1` runs `texture_test`: hidden, unseen and broken photos, different exposure, wrong places, pieces that must not overlap on
+  a page, places on the pages, simplifying, the files. One test alone: `texture_test.exe pack`, names in the file's `main`.
+- **The app's code without the app:** `tools\live_check\run.ps1 ... -Results <folder>`, see above.
+- Log: `Texturize: <n> triangles, <n> of <n> photos, <n> pieces on <n> pages, <mm> per pixel, <s>` (tag `arcore_app`).
+
+**In an emulator** (Android 12, translated ARM code, so its times say nothing), 2026-12-23: a scan of 16 frames stored like an old version did
+(`.tms` with only the time), left "not finished yet" in the app: the app made the model by itself, saved it and opened it, textured.
+`live_check` with 12 frames: all checks passed, and the three models look right (normal, Poisson, old version with a broken photo and fewer triangles).
+
+**Still to test on a phone:** time and most memory for a small and a large scan (nothing was measured on a phone), the look, "Poisson", 1 page,
+"simplify", `.glb` export, the editor, and a scan from start to saved model.
+
 ### Parallax: Settings → Import scans from another folder (review fixes, 2026-12-08)
 
 What is imported is decided in `ui/ScanImport.java` (no Android code), the copy runs in the foreground

@@ -75,7 +75,7 @@ and only during step 1.
 5. **Hide the seams**: small colour corrections that fade out over each piece, and a short blend between both photos.
 6. **Pack** the pieces onto the pages (`atlas.cc`), with the finest pixels that fit (0.5 mm at best), and paint them from the
    full photos, one photo at a time.
-7. Triangles that no photo sees get the colours around them, or become transparent if the surface was invented (Poisson).
+7. Triangles that no photo sees get the colours around them, or become transparent after "Poisson", which invents surface to close holes.
 
 `Simplify` (`simplify.cc`) removes triangles where the surface is flattest (quadric error).
 
