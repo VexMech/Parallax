@@ -34,6 +34,9 @@ namespace oc {
         // Minimum time between two fused depth frames (see UpdateFeaturePoints).
         const int64_t kMinFusedIntervalNs = 100000000LL;
 
+        // Tracked anchors a scan needs; a few in case one is lost (see UpdateAnchor).
+        const size_t kEnoughAnchors = 4;
+
         // Debug-only switches for testing ARCore configurations without a rebuild:
         //   adb shell setprop debug.scanner.arcfg "depth=raw,focus=fixed,plane=on,cam=-1,cpuimage=0"
         // depth=off|auto|raw, focus=fixed|auto|default, plane=on|off,
@@ -922,8 +925,15 @@ namespace oc {
     }
 
     bool ARCore::UpdateAnchor() {
-        if (!ar_anchor_list.empty() && GetActiveAnchors().empty()) {
+        size_t active = GetActiveAnchors().size();
+        if (!ar_anchor_list.empty() && (active == 0)) {
             return false;
+        }
+        // ArTrackable_acquireNewAnchor waits while ARCore optimizes its map: up to 0.9 s every
+        // few seconds, and the picture stands still. The scan needs ar_zero_ and one anchor that
+        // is tracked, so once there are a few no more are made (docs/TESTING.md, "Freezes").
+        if (active >= kEnoughAnchors) {
+            return true;
         }
 
         float data[7] = {0, 0, 0, 1, 0, 0, 0};

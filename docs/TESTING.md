@@ -1044,6 +1044,49 @@ also runs in the emulator. Numbers and pictures: [engine_own/RESULTS.md](engine_
 **Still to test on a phone:** a scan from start to saved model and "Export as 3D model" in the app itself, with the whole app's memory; one of our own textures in the
 viewer and the editor (the app can't read models that adb copied there); `.glb` export.
 
+### Freezes of the live scan (branch `claude/gallant-blackburn-97eca9`, 2026-12-23)
+
+The picture stood still for 0.15 to 0.9 s every 5 to 10 seconds. Cause: `ArTrackable_acquireNewAnchor`. It waits while ARCore optimizes its
+map (`MAP SOLVE` in the log), and the scan made new anchors with every fused depth frame. A timer around every ARCore call of the drawing
+thread, in 8 playbacks: `ArTrackable_acquireNewAnchor` took up to 3.1 s, `ArSession_update` never more than 72 ms, hit tests, poses and
+images never more than 45 ms. ARCore's documentation says nothing about this wait; it recommends few anchors.
+
+Fix (`ARCore::UpdateAnchor`): no new anchors while 4 or more are tracked. The scan needs only the first one (it moves the scan with ARCore's
+corrections) and one that is tracked. Update mode, threads and the order of the calls did not change, so pose and depth are still read from the
+same ARCore frame.
+
+S20 FE, ARCore 1.58, 4 recorded sessions played back twice with each version, 4 cm (a freeze = a second whose slowest `OnDrawFrame` took more than 140 ms):
+
+| | freezes per minute | longest | frames per second | fused depth frames per second |
+|---|---|---|---|---|
+| desk, before | 7.5 / 8.4 | 0.91 s | 27.9 / 27.6 | 6.2 / 6.1 |
+| desk, after | 0 / 0 | 0.11 s | 29.2 / 29.1 | 6.9 / 7.3 |
+| thin objects, before | 8.3 / 7.3 | 3.13 s | 26.8 / 27.0 | 6.5 / 6.5 |
+| thin objects, after | 0 / 0 | 0.12 s | 28.6 / 28.6 | 7.4 / 7.3 |
+| walk, before | 13.5 / 11.1 | 1.00 s | 27.0 / 27.2 | 7.2 / 7.2 |
+| walk, after | 0 / 0 | 0.14 s | 29.3 / 28.6 | 7.9 / 7.8 |
+| wall, before | 7.6 / 7.6 | 1.06 s | 27.7 / 27.6 | 6.4 / 6.0 |
+| wall, after | 0 / 0.6 | 0.16 s | 29.2 / 28.8 | 6.7 / 6.7 |
+
+The scan by hand of the same day, before: 9.1 per minute, longest 0.88 s. The one second above the limit after the fix (156 ms) was not an ARCore wait.
+
+**Models** (each version twice): about the same. Area +4 % desk, +15 % thin objects, +2 % walk, -1 % wall; doubled surfaces 0.9-4.5 % before,
+1.3-4.5 % after; roughness of the same walls 13-20 mm before, 14-21 mm after; texture sharpness within the usual spread. Only the wall has more
+loose pieces (20 and 21, before 13 and 13), its main piece is 95-96 % of the surface (before 96-97 %). The models of the two versions differ from each other a little more
+than two playbacks of one version do; most of it is a shift of the whole model by 1 to 7 cm. ARCore optimizes its map less often with few anchors
+(6-9 times instead of 9-14). There is no true model of these rooms to say which one is closer.
+
+**Buttons, during playback:** pause, going on, Undo with its preview, leaving with Home and returning, and Clear work; scanning goes on after each. A
+single short wait (0.25 s) is possible right after Clear, when the new scan makes its first anchors. "Show anchors during scanning" now shows only
+these few anchors.
+
+If no anchor is tracked any more, the scan waits as it did before the fix (`UpdateAnchor` returns false and makes no new anchors) until one is
+tracked again or Clear is tapped; the scan by hand with lost tracking should look at this case.
+
+**Still to do by hand:** one normal scan with the camera, a scan where tracking is lost and found again, and a face scan (it does not use the changed code).
+
+Logs, numbers and scripts: `scans/20261223_freezes/` (not in git).
+
 ### Parallax: Settings → Import scans from another folder (review fixes, 2026-12-08)
 
 What is imported is decided in `ui/ScanImport.java` (no Android code), the copy runs in the foreground
