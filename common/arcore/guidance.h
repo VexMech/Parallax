@@ -63,6 +63,7 @@ namespace oc {
         static constexpr int64_t kNoDepth = 600 * kMs;      // no new raw depth image for so long, and ...
         static constexpr float kTurned = 5;                 // ... turned by so many degrees since the last one
         static constexpr float kStill = 5;                  // degrees/s; a hand that holds still is slower
+        static constexpr int64_t kForget = 2000 * kMs;      // held still for so long: the turn before does not matter
         static constexpr int64_t kWaiting = 3000 * kMs;     // the scan mostly goes on by itself before that
         static constexpr int64_t kShowAfter = 500 * kMs;    // a reason must last before its message comes
         static constexpr int64_t kHideAfter = 800 * kMs;    // more than kNoDepth: one depth image hides nothing
@@ -81,7 +82,7 @@ namespace oc {
                 return;
             }
             if (tracking_since_ == 0) {
-                tracking_since_ = depth_time_ = f.time_ns;
+                tracking_since_ = depth_time_ = moving_time_ = f.time_ns;
                 turned_from_ = f.rotation;
             } else if (f.time_ns > last_.time_ns) {
                 const float dt = (f.time_ns - last_.time_ns) * 1e-9f;
@@ -92,8 +93,10 @@ namespace oc {
             last_ = f;
             if (f.new_depth) depth_time_ = f.time_ns;
             // the slow drift of a phone that is held still never adds up to a turn
+            if (angular_speed_ >= kStill) moving_time_ = f.time_ns;
+            const bool still = f.time_ns > moving_time_;
             const bool turned = Degrees(f.rotation, turned_from_) >= kTurned;
-            if (f.new_depth || (!turned && (angular_speed_ < kStill))) turned_from_ = f.rotation;
+            if (f.new_depth || (still && !turned) || (f.time_ns - moving_time_ >= kForget)) turned_from_ = f.rotation;
         }
 
         ScanHint Wanted(const Frame& f) const {
@@ -114,6 +117,7 @@ namespace oc {
         int64_t tracking_since_ = 0;                    // 0: not tracking
         int64_t waiting_since_ = 0;
         int64_t depth_time_ = 0;                        // when the last new raw depth image came
+        int64_t moving_time_ = 0;                       // when the camera turned the last time
         glm::quat turned_from_ = glm::quat(1, 0, 0, 0); // the rotation at that time
         ScanHint wanted_ = HINT_NONE, shown_ = HINT_NONE;
         int64_t wanted_since_ = 0, shown_since_ = 0;

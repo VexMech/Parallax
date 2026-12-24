@@ -8,7 +8,7 @@
     <string name="capture">Scanare</string>
     <string name="settings">Setări</string>
     <string name="scene_res">Alege rezoluția imaginii</string>
-    <string name="jump">Îndreptați spre ceva deja scanat și deplasați-vă în lateral sau apăsați butonul de înregistrare pentru a continua.</string>
+    <string name="jump">Verificați dacă scanarea este încă la locul ei, apoi apăsați pe înregistrare sau captură.</string>
     <string name="move">Mișcați dispozitivul pentru a începe scanarea.</string>
     <string name="continue_question">Dorești să continui?</string>
     <string name="info">Utilizând această aplicație ești de acord cu #BEGIN#politica de confidențialitate#END#.\n\n Toate datele vor fi salvate în folder-ul \"Models\" din memoria internă.</string>
@@ -187,6 +187,7 @@
     <string name="hint_move_sideways">Mișcați-vă încet și lateral</string>
     <string name="hint_too_fast">Prea repede</string>
     <string name="hint_turning">Deplasați-vă în lateral</string>
+    <string name="hint_waiting">Îndreptați spre ceva deja scanat și deplasați-vă în lateral sau apăsați butonul de înregistrare pentru a continua.</string>
     <string name="hint_few_features">Prea puține detalii, îndreptați spre o zonă texturată</string>
     <string name="hint_dark">Prea întuneric</string>
     <string name="hint_little_depth">Puțină adâncime aici</string>

@@ -113,7 +113,7 @@ at 2 cm voxels and 9 to 14 cm at 4 cm. The fixes tried cost detail everywhere el
 | `depth_points.cc` | points of a depth image back into that image |
 | `block.h` | storage of one block (internal) |
 | `tests/engine_test.cc`, `tests/texture_test.cc` | tests on synthetic scenes |
-| `tests/scan_rules_test.cc` | tests of what the live scan decides by itself (messages, going on after lost tracking), also on stored scans |
+| `tests/scan_rules_test.cc` | tests of what the live scan decides by itself (messages; record, wait or pause; going on after lost tracking), also on stored scans |
 
 The only dependency is GLM, already in `third_party/`. No Eigen, OpenCV, TBB or OpenMP.
 

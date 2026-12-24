@@ -253,6 +253,7 @@ Engine::Fit Engine::Compare(const DepthMap& depth, const glm::mat4& camera_to_wo
             if (!Usable(d, depth.weight[v * depth.width + u]) || d > settings_.max_depth) continue;
             fit.points++;
             const glm::vec3 point(camera_to_world * glm::vec4((u - c.cx) / c.fx * d, (v - c.cy) / c.fy * d, d, 1.0f));
+            fit.middle += point;
             const glm::ivec3 voxel(glm::floor(point / settings_.voxel + 0.5f));  // the nearest one
             const BlockIndex index(glm::floor(glm::vec3(voxel) / (float)kSide));
             if (index != last) block = Find(last = index);
@@ -262,8 +263,10 @@ Engine::Fit Engine::Compare(const DepthMap& depth, const glm::mat4& camera_to_wo
             if (block->weight[i] <= 0) continue;
             fit.known++;
             fit.close += std::fabs(block->tsdf[i]) <= close;
+            fit.distance += std::min(std::fabs(block->tsdf[i]) * settings_.truncation, Fit::kFarthest);
         }
     }
+    fit.middle /= std::max(fit.points, 1);
     return fit;
 }
 

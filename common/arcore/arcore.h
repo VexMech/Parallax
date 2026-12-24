@@ -73,6 +73,8 @@ namespace oc {
         // The scan waits until the position is sure again (for the message).
         void SetWaiting(bool on) { waiting_ = on; }
 
+        bool UsesDepth() { return useDepth; }
+
         bool IsTracking() { return tracking_state_ == AR_TRACKING_STATE_TRACKING; }
 
         Mesh GetFace(glm::mat4 matrix) { UpdateFace(matrix); return face_mesh; };

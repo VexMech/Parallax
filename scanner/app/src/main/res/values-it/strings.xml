@@ -8,7 +8,7 @@
     <string name="capture">Scansione</string>
     <string name="settings">Impostazioni</string>
     <string name="scene_res">Scegliere la risoluzione di cattura</string>
-    <string name="jump">Inquadra un punto già scansionato e spostati di lato, oppure premi il pulsante di registrazione per continuare.</string>
+    <string name="jump">Controlla che la scansione sia ancora al suo posto, poi premi registra o scatta.</string>
     <string name="move">Spostare il dispositivo per avviare la scansione.</string>
     <string name="continue_question">Vuoi continuare?</string>
     <string name="info">Usando questa applicazione accetti #BEGIN#l\'informativa sulla privacy.#END#.\n\nTutti i dati saranno salvati nella cartella "Models"\n\nNella memoria interna.</string>
@@ -187,6 +187,7 @@
     <string name="hint_move_sideways">Muoviti lentamente e lateralmente</string>
     <string name="hint_too_fast">Troppo veloce</string>
     <string name="hint_turning">Spostati di lato</string>
+    <string name="hint_waiting">Inquadra un punto già scansionato e spostati di lato, oppure premi il pulsante di registrazione per continuare.</string>
     <string name="hint_few_features">Pochi dettagli, inquadra una zona con texture</string>
     <string name="hint_dark">Troppo buio</string>
     <string name="hint_little_depth">Poca profondità qui</string>

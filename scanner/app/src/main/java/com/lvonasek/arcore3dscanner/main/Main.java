@@ -11,6 +11,7 @@ import android.graphics.Color;
 import android.location.Location;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.SystemClock;
 import android.preference.PreferenceManager;
 import android.system.ErrnoException;
 import android.system.Os;
@@ -67,6 +68,8 @@ public class Main extends AbstractActivity implements View.OnClickListener,
   private String mToLoad, mOpenedFile;
   private File mScan; //the scan to make a model of (see ScanStore)
   private boolean m3drRunning = false;
+  private static final long ICON_REACTION_MS = 400;
+  private long mIconChanged = -ICON_REACTION_MS; // when m3drRunning changed by itself
 
   private FrameLayout mHandMotionView;
   private LinearLayout mLayoutQuickMenu;
@@ -445,7 +448,10 @@ public class Main extends AbstractActivity implements View.OnClickListener,
       if (mPhotoMode) {
         JNI.onToggleButtonClicked(true);
       } else {
-        m3drRunning = !m3drRunning;
+        //the icon has just changed by itself: the finger meant the one before
+        boolean before = (SystemClock.uptimeMillis() - mIconChanged < ICON_REACTION_MS) != m3drRunning;
+        mIconChanged = -ICON_REACTION_MS;
+        m3drRunning = !before;
         JNI.onToggleButtonClicked(m3drRunning);
       }
       runOnUiThread(() -> mHandMotionView.setVisibility(View.GONE));
@@ -822,7 +828,10 @@ public class Main extends AbstractActivity implements View.OnClickListener,
       //the state is read on the UI thread, so that a button pressed meanwhile counts
       runOnUiThread(() -> {
         if (!mPhotoMode) {
-          m3drRunning = JNI.getRecordingState() == JNI.RECORDING;
+          boolean running = JNI.getRecordingState() == JNI.RECORDING;
+          if (running != m3drRunning)
+            mIconChanged = SystemClock.uptimeMillis();
+          m3drRunning = running;
           mToggleButton.setImageResource(m3drRunning ? R.drawable.ic_pause : R.drawable.ic_record);
         }
       });

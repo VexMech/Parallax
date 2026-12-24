@@ -76,7 +76,7 @@ namespace oc {
 
     private:
         TextureOptions textureOptions_;
-        /** Can the scan go on by itself after the position was lost? Needs ARCore's depth. */
+        /** Can jobs find out if the position is right? Needs the depth of ARCore's Depth API. */
         bool CanCheckPosition();
         void CapturePendingFrame();
         void DropPendingFrame();
@@ -95,8 +95,6 @@ namespace oc {
             glm::mat4 viewmat;
         };
         PendingFrame pending_;
-        bool positionOk_ = false;                // in the last frame (GL thread)
-        bool positionLost_ = false;              // since the worker was free the last time (GL thread)
         std::atomic<bool> dropPending_{false};   // set by Clear/Save, done by the GL thread
         int pendingCaptured_ = 0, pendingUsed_ = 0, pendingReplaced_ = 0;
         // ArSession calls outside render_mutex_ (Process) against Clear/OnPause/resize.

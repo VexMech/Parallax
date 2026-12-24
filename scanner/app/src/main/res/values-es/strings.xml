@@ -8,7 +8,7 @@
     <string name="capture">Escanear</string>
     <string name="settings">Ajustes</string>
     <string name="scene_res">Elija la resolución de la captura</string>
-    <string name="jump">Apunte a algo ya escaneado y muévase hacia un lado, o pulse el botón de grabación para continuar.</string>
+    <string name="jump">Compruebe que el escaneo sigue en su sitio y pulse grabar o capturar.</string>
     <string name="move">Mueva el dispositivo para iniciar el escaneo.</string>
     <string name="continue_question">¿Quieres continuar?</string>
     <string name="info">Al usar esta aplicación estás de acuerdo con #BEGIN#la política de privacidad#END#.\n\nTodos los datos van a ser guardados en la carpeta "Models" en el almacenamiento interno.</string>
@@ -187,6 +187,7 @@
     <string name="hint_move_sideways">Muévase despacio y hacia los lados</string>
     <string name="hint_too_fast">Demasiado rápido</string>
     <string name="hint_turning">Muévase hacia un lado</string>
+    <string name="hint_waiting">Apunte a algo ya escaneado y muévase hacia un lado, o pulse el botón de grabación para continuar.</string>
     <string name="hint_few_features">Poco detalle, apunte a una zona con textura</string>
     <string name="hint_dark">Demasiado oscuro</string>
     <string name="hint_little_depth">Poca profundidad aquí</string>

@@ -10,28 +10,38 @@
 namespace parallax {
 
 // Compares the last depth images with the map. The position is sure if together they lie on the surfaces that are
-// there already, and lie there clearly better than from 32 other positions around it (20 cm to every side, or turned
-// by 10 degrees). The second part is what finds a wrong position: along a bare wall or floor every position fits.
+// there already, and clearly better than from other positions:
+// - 32 far ones, 20 cm to every side or turned by 10 degrees: along a bare wall or floor every position fits.
+// - 12 near ones, 10 cm along the axes or turned by 6 degrees around the middle of what the camera sees. This finds
+//   small errors, and slides that a turn hides at the surfaces in view.
+// It rather says no: from the right place the depth of a phone, and ARCore after a loss, can be some cm off too.
 class PositionCheck {
 public:
-    void Restart() { images_.clear(); }  // the camera jumped: the images before say nothing any more
-    // One more depth image. True: the position is sure. An empty map fits to every position.
+    void Restart() {  // the camera jumped: the images before say nothing any more
+        images_.clear();
+        sure = false;
+    }
+    // One more depth image. Returns `sure`. An empty map fits to every position.
     bool Add(const Engine& map, const DepthMap& depth, const glm::mat4& camera_to_world);
 
+    bool sure = false;
     // Of the last images together, for the log. 1 = 100 %.
     float overlap = 0;    // depth where the map has seen something
     float agreement = 0;  // of that, on a surface of the map
-    float elsewhere = 0;  // as much as that lies on surfaces from the best of the other positions
+    float elsewhere = 0;  // as much as that lies on surfaces from the best of the far positions
+    float beside = 0;     // distance to the surfaces, divided by that from the best of the near positions
 
 private:
     static constexpr int kImages = 8;           // about 1 s
     static constexpr float kOverlap = 0.3f;     // at least
     static constexpr float kAgreement = 0.75f;  // at least; the rest is noise, moved things and drift
-    static constexpr float kElsewhere = 0.85f;  // at most; wrong positions of the scans by hand: 0.87 and more
+    static constexpr float kElsewhere = 0.82f;  // at most
+    static constexpr float kBeside = 0.86f;     // at most; both chosen with the scans by hand, docs/TESTING.md
+    static constexpr int kFar = 32, kNear = 12;
     static constexpr int kPoints = 250;         // that the map knows, for each image: about a sixth of a full one
     struct Image {
         Engine::Fit here;
-        std::array<int, 32> elsewhere;
+        std::array<Engine::Fit, kFar + kNear> others;
     };
     std::deque<Image> images_;
 };

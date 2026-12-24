@@ -47,7 +47,7 @@ namespace oc {
         return points;
     }
 
-    // Goes on recording if the camera is where ARCore says; fuses nothing.
+    // Is the camera where ARCore says? Fuses nothing; Recording::Decide() uses the answer.
     void ProcessPositionCheck() {
         struct timespec t0, t1;
         clock_gettime(CLOCK_MONOTONIC, &t0);
@@ -55,15 +55,11 @@ namespace oc {
         const std::vector<glm::vec4> points = CameraPoints(*r);
         const parallax::DepthMap depth = parallax::DepthFromPoints(points.data(), points.size(), r->GetCamera());
         const bool sure = r->position_check.Add(r->scan->Map(), depth, r->frame_pose[COLOR_CAMERA]);
-        if (sure) {
-            r->waiting_ = false;
-            r->t3dr_is_running_ = true;
-            r->recording_changed = true;
-        }
         clock_gettime(CLOCK_MONOTONIC, &t1);
         __android_log_print(ANDROID_LOG_INFO, "3DScanPosition",
-                            "overlap %.2f, agreement %.2f, elsewhere %.2f: %s, %.0f ms", r->position_check.overlap,
-                            r->position_check.agreement, r->position_check.elsewhere, sure ? "sure, recording" : "not sure",
+                            "overlap %.2f, agreement %.2f, elsewhere %.2f, beside %.2f: %s, %.0f ms", r->position_check.overlap,
+                            r->position_check.agreement, r->position_check.elsewhere, r->position_check.beside,
+                            sure ? "sure" : "not sure",
                             (t1.tv_sec - t0.tv_sec) * 1e3 + (t1.tv_nsec - t0.tv_nsec) * 1e-6);
     }
 
@@ -268,10 +264,7 @@ namespace oc {
                             job_ms[2] - job_ms[1], job_ms[3] - job_ms[2], job_ms[4] - job_ms[3], job_ms[5] - job_ms[4],
                             r->dataset->Pending(), r->scan->MemoryBytes() / 1048576.0);
 
-        //photo mode
-        if (g_reconstruction->photo_mode) {
-            g_reconstruction->t3dr_is_running_ = false;
-        }
+        g_reconstruction->recording.Fused();
 
         g_reconstruction->request_newprojection = true;
     }
@@ -282,14 +275,10 @@ namespace oc {
         // thread can post the next frame while the worker still counts the old job as
         // running. binder_ still allows only one frame in flight.
         worker_ = new Worker("3dr-worker", 2);
-        recording_changed = false;
-        waiting_ = false;
         paused = true;
         tracked = false;
         lost = false;
-        photo_mode = false;
         request_newprojection = true;
-        t3dr_is_running_ = false;
 
         sprintf(pose_feedback, "");
         g_reconstruction = this;
@@ -366,6 +355,8 @@ namespace oc {
         std::string output = event_;
         if (strlen(pose_feedback) > 0)
             output = pose_feedback;
+        if (output.empty() && recording.Doubtful())
+            output = "MT_JUMP";
 
         if (lost)
             output = tracked ? "MT_LOST" : "MT_INIT";
@@ -465,39 +456,19 @@ namespace oc {
 
     void Reconstruction::SetPhotoMode(bool on) {
         binder_.Acquire();
-        photo_mode = on;
-        waiting_ = false;
+        recording.SetPhotoMode(on);
         binder_.Release();
     }
 
     void Reconstruction::SetRecording(bool on) {
         binder_.Acquire();
-        t3dr_is_running_ = on;
-        waiting_ = false;
+        recording.Set(on);
         binder_.Release();
-    }
-
-    void Reconstruction::PositionLost(bool can_check) {
-        position_check.Restart();
-        //nothing scanned yet: any position is right
-        if (!t3dr_is_running_ || (frame_index < 0))
-            return;
-        t3dr_is_running_ = false;
-        waiting_ = can_check && !photo_mode;
-        recording_changed = true;
-        LOGI("Position lost%s", waiting_ ? ", waiting until it is sure again" : "");
-        if (!waiting_) {
-            std::lock_guard<std::mutex> event_lock(event_mutex_);
-            sprintf(pose_feedback, "MT_JUMP");
-        }
     }
 
     void Reconstruction::Pause(bool can_check) {
         binder_.Acquire();
-        position_check.Restart();
-        if (t3dr_is_running_ && can_check && !photo_mode)
-            waiting_ = true;
-        t3dr_is_running_ = false;
+        recording.AppPaused(can_check, frame_index >= 0, position_check);
         binder_.Release();
     }
 

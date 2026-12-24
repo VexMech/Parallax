@@ -120,6 +120,9 @@ public:
         int points = 0;  // looked at
         int known = 0;   // of them where the map has seen something, a surface or free space
         int close = 0;   // of them on a surface: at most 9 cm from it, 6 cm with 2 cm voxels
+        static constexpr float kFarthest = 0.08f;
+        double distance = 0;  // of the known ones to the surface, added up; each counts kFarthest at most
+        glm::vec3 middle = glm::vec3(0);  // of the points looked at
     };
     Fit Compare(const DepthMap& depth, const glm::mat4& camera_to_world) const;
 

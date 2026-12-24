@@ -95,6 +95,9 @@ namespace oc {
         // False while ARCore has lost the position. AR Engine: always true.
         bool IsTracking();
 
+        // Is ARCore's Depth API in use? Without it a frame has only a few hundred feature points at most.
+        bool UsesDepth();
+
         // True when this frame has fresh depth that a recording scan would fuse now
         // (ARCore with the Depth API only; the recording state is the one last given to
         // SetRecording). app.cc uses it to keep such a frame while the worker is busy.

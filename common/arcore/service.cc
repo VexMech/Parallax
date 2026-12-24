@@ -300,6 +300,10 @@ namespace oc {
         return (mode_ >= HUAWEI_SFM) || google->IsTracking();
     }
 
+    bool ARCoreService::UsesDepth() {
+        return (mode_ < HUAWEI_SFM) && google->UsesDepth();
+    }
+
     Image *ARCoreService::GetDepthmap() {
         if (mode_ >= HUAWEI_SFM)
             return huawei->GetDepthMap(false, true, 1);

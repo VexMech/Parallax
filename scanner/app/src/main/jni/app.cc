@@ -93,9 +93,10 @@ namespace oc {
             std::lock_guard<std::mutex> ar_lock(ar_mutex_);
             if (reconstruction.paused) {
                 ar->OnResume();
+                reconstruction.recording.CameraStarted();
                 reconstruction.paused = false;
             }
-            ar->SetWaiting(reconstruction.waiting_);
+            ar->SetWaiting(reconstruction.recording.GetState() == Recording::WAITING);
             arProcessed = ar->Process();
         }
         reconstruction.render_mutex_.lock();
@@ -166,21 +167,19 @@ namespace oc {
                 pos = reconstruction.scene.renderer->camera.position;
 
                 const float maxDiff = ARCoreService::kMaxPoseDiff;
-                const bool jump = ar->GetPoseDiff() >= maxDiff;
-                const bool positionOk = ar->IsTracking() && !jump;
-                //a jump counts also if the record button was pressed while the tracking was lost
-                if (jump || (positionOk_ && !positionOk))
-                    positionLost_ = true;
-                positionOk_ = positionOk;
+                static_assert(ARCoreService::kMaxPoseDiff == Recording::kJump, "one limit for a jump");
+                Recording& recording = reconstruction.recording;
+                recording.Frame(ar->IsTracking(), ar->GetPoseDiff());
                 if (reconstruction.binder_.TryAcquire()) {
-                    if (positionLost_ && !ar->IsFaceMode())
-                        reconstruction.PositionLost(CanCheckPosition());
-                    positionLost_ = false;
-                    const bool waiting = reconstruction.waiting_;
-                    //after a jump the difference sinks slowly: wait until the position is steady
-                    const bool steady = ar->GetPoseDiff() < 10;
-                    if (waiting && !steady)
-                        reconstruction.position_check.Restart();
+                    if (!ar->IsFaceMode()) {
+                        const Recording::State before = recording.GetState();
+                        recording.Decide(CanCheckPosition(), reconstruction.frame_index >= 0, reconstruction.position_check);
+                        if (recording.GetState() != before)
+                            LOGI("Recording: %s", recording.GetState() == Recording::RECORDING ? "goes on" :
+                                                  (recording.GetState() == Recording::WAITING ? "waits" : "stopped"));
+                    }
+                    const bool running = recording.GetState() == Recording::RECORDING;
+                    const bool needsCheck = recording.NeedsCheck(CanCheckPosition());
 
                     glm::mat4 lastMatrix = reconstruction.frame_calibration * reconstruction.frame_viewmat;
                     Image* lastFrame = 0;
@@ -190,10 +189,10 @@ namespace oc {
 
                     // A frame with fresh depth that came while the worker was busy goes
                     // first (CapturePendingFrame); it is dropped if recording stopped.
-                    if (dropPending_.exchange(false) || !reconstruction.t3dr_is_running_)
+                    if (dropPending_.exchange(false) || !running)
                         DropPendingFrame();
                     bool usePending = pending_.image != nullptr;
-                    ar->SetRecording(reconstruction.t3dr_is_running_ || (waiting && steady));
+                    ar->SetRecording(running || needsCheck);
                     if (usePending) {
                         reconstruction.frame_calibration = pending_.calibration;
                         reconstruction.frame_distortion = pending_.distortion;
@@ -221,14 +220,14 @@ namespace oc {
                         // static_meshes_ is empty (always, while scanning).
                         // (A pending frame passed the pose check when it was taken.)
                         if (usePending || (ar->GetPoseDiff() < maxDiff)) {
-                            if (reconstruction.t3dr_is_running_) {
+                            if (running) {
                                 reconstruction.event_mutex_.lock();
                                 sprintf(reconstruction.pose_feedback, "");
                                 reconstruction.event_mutex_.unlock();
                             }
 
                             reconstruction.frame_sparse = ar->GetMode() == ARCoreService::HUAWEI_SFM;
-                            if (reconstruction.t3dr_is_running_) {
+                            if (running) {
                                 if (usePending) {
                                     reconstruction.frame_points.swap(pending_.points);
                                     pending_.points.clear();
@@ -300,7 +299,7 @@ namespace oc {
                                 } else {
                                     reconstruction.Start(Reconstruction::RECONSTRUCTION);
                                 }
-                            } else if (waiting && steady) {
+                            } else if (needsCheck) {
                                 reconstruction.frame_points = ar->GetPointCloud(maxDiff);
                                 if (reconstruction.frame_points.empty())
                                     reconstruction.binder_.Release();
@@ -319,7 +318,7 @@ namespace oc {
                     if (lastFrame) {
                         delete lastFrame;
                     }
-                } else if (reconstruction.t3dr_is_running_ && !positionLost_ && ar->WillFuse()) {
+                } else if ((recording.GetState() == Recording::RECORDING) && !recording.Undecided() && ar->WillFuse()) {
                     //the worker is busy and this frame has fresh depth: keep it for the
                     //worker instead of losing it (ARCore does not keep old depth frames)
                     CapturePendingFrame();
@@ -414,7 +413,7 @@ namespace oc {
     }
 
     bool App::CanCheckPosition() {
-        return ar && (ar->GetMode() < ARCoreService::HUAWEI_SFM) && !ar->IsFaceMode();
+        return ar && ar->UsesDepth() && !ar->IsFaceMode();
     }
 
     void App::CapturePendingFrame() {
@@ -521,6 +520,7 @@ namespace oc {
             ar->Clear();
         }
         dropPending_ = true;
+        reconstruction.recording.Cleared();
         reconstruction.frame_index = -1;
         reconstruction.scan->Clear();
         reconstruction.request_newprojection = true;
@@ -951,11 +951,11 @@ namespace oc {
     }
 
     bool App::DidRecordingChange() {
-        return reconstruction.recording_changed.exchange(false);
+        return reconstruction.recording.Changed();
     }
 
     int App::GetRecordingState() {
-        return reconstruction.t3dr_is_running_ ? 1 : (reconstruction.waiting_ ? 2 : 0);
+        return reconstruction.recording.GetState();
     }
 
     float App::GetView(int axis) {

@@ -8,7 +8,7 @@
     <string name="capture">Scanner</string>
     <string name="settings">Configuration</string>
     <string name="scene_res">Choisissez la résolution de capture</string>
-    <string name="jump">Visez un endroit déjà numérisé et déplacez-vous sur le côté, ou appuyez sur le bouton d\'enregistrement pour continuer.</string>
+    <string name="jump">Vérifiez que le scan est toujours à sa place, puis appuyez sur enregistrer ou capturer.</string>
     <string name="move">Bougez le capteur pour commencer à scanner</string>
     <string name="continue_question">Voulez-vous continuer?</string>
     <string name="info">En utilisant cette application, vous acceptez #BEGIN#la politique de confidentialité#END#.\n\nToutes les données seront sauvegardées dans le dossier \"Models\" de la mémoire interne.</string>
@@ -187,6 +187,7 @@
     <string name="hint_move_sideways">Déplacez-vous lentement et sur le côté</string>
     <string name="hint_too_fast">Trop rapide</string>
     <string name="hint_turning">Déplacez-vous sur le côté</string>
+    <string name="hint_waiting">Visez un endroit déjà numérisé et déplacez-vous sur le côté, ou appuyez sur le bouton d\'enregistrement pour continuer.</string>
     <string name="hint_few_features">Pas assez de détails, visez une zone texturée</string>
     <string name="hint_dark">Trop sombre</string>
     <string name="hint_little_depth">Peu de profondeur ici</string>

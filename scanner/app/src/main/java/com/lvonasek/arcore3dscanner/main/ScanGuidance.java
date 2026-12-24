@@ -48,7 +48,7 @@ public final class ScanGuidance {
         reason = r.getString(R.string.hint_little_depth);
         break;
       case HINT_WAITING:
-        return r.getString(R.string.jump);
+        return r.getString(R.string.hint_waiting);
       default:
         return "";
     }
