@@ -67,17 +67,21 @@ the OBJ, its MTL and its PNG pages. Photos are read one at a time; only small br
 and only during step 1.
 
 1. **Move the photos into place** (`photo_align.cc`). ARCore's poses are often a few pixels off. Each photo is moved, turned
-   and slightly bent until it agrees with the others on the model.
+   and slightly bent until it agrees with the others on the model. One that moved more than 5 cm goes back: it found a wrong place, e.g. on a regular pattern.
 2. **Look.** For every triangle, find the photos that really see it (nothing of the model in front), and rate them: near,
    straight on, sharp, away from edges of things in front, and showing the same colour as most others.
 3. **Even out the brightness** of the photos: one factor per photo and colour (`View::gain` can give a known one).
 4. **Choose** one photo per triangle, so that good photos win and seams stay short.
 5. **Hide the seams**: small colour corrections that fade out over each piece, and a short blend between both photos.
 6. **Pack** the pieces onto the pages (`atlas.cc`), with the finest pixels that fit (0.5 mm at best), and paint them from the
-   full photos, one photo at a time.
+   full photos, one photo at a time. Tiny pieces, often tens of thousands, share cells of one colour. If the pixels still get over
+   5 mm because of the many pieces, the mesh is simplified and everything after step 1 is done again.
 7. Triangles that no photo sees get the colours around them, or become transparent after "Poisson", which invents surface to close holes.
 
-`Simplify` (`simplify.cc`) removes triangles where the surface is flattest (quadric error).
+`Simplify` (`simplify.cc`) removes triangles where the surface is flattest (quadric error). Edges stay under 20 cm: often no photo shows all of a
+larger triangle, and it would stay without one.
+
+If no photo gets onto the model, or its texture pixels are over 1 cm, the app keeps the scan as a dataset too.
 
 ## How it works
 

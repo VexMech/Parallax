@@ -1024,16 +1024,25 @@ the live colours, and saving with a failed rebuild (`debug.scanner.fail rebuild`
 also runs in the emulator. Numbers and pictures: [engine_own/RESULTS.md](engine_own/RESULTS.md).
 
 - **PC:** `engine\build.ps1` runs `texture_test`: hidden, unseen and broken photos, different exposure, wrong places, pieces that must not overlap on
-  a page, places on the pages, simplifying, the files. One test alone: `texture_test.exe pack`, names in the file's `main`.
+  a page, places on the pages, simplifying, seams, sharpness, large, thin and tiny triangles, a pattern that repeats, the files. One test alone: `texture_test.exe pack`, names in the file's `main`.
 - **The app's code without the app:** `tools\live_check\run.ps1 ... -Results <folder>`, see above.
-- Log: `Texturize: <n> triangles, <n> of <n> photos, <n> pieces on <n> pages, <mm> per pixel, <s>` (tag `arcore_app`).
+- Log: `Texturize: <n> triangles, <n> of <n> photos, <n> pieces on <n> pages, <mm> per pixel, simplified <n>, <s>` (tag `arcore_app`).
 
 **In an emulator** (Android 12, translated ARM code, so its times say nothing), 2026-12-23: a scan of 16 frames stored like an old version did
 (`.tms` with only the time), left "not finished yet" in the app: the app made the model by itself, saved it and opened it, textured.
 `live_check` with 12 frames: all checks passed, and the three models look right (normal, Poisson, old version with a broken photo and fewer triangles).
 
-**Still to test on a phone:** time and most memory for a small and a large scan (nothing was measured on a phone), the look, "Poisson", 1 page,
-"simplify", `.glb` export, the editor, and a scan from start to saved model.
+**On the phone** (Galaxy S20 FE, Android 13, release build), 2026-12-23. Times and memory: [engine_own/RESULTS.md](engine_own/RESULTS.md).
+
+- The first version **crashed** with "Poisson" (wall, room) and with an old scan that was simplified: beside a triangle thin as a needle, a place in a photo was larger
+  than an `int` can be. The PC survived that by luck. Fixed; the test `needles` crashes the old code on the phone.
+- `texture_test` on the phone passes, also built with `-fsanitize=undefined,float-cast-overflow`. The same build reports the old code.
+- `live_check` with desk, wall, room and a scan of 684 frames, each normal, with "Poisson", with 1 page, and as an old scan with a broken photo and
+  "simplify": all checks passed. It prints the most memory of each step.
+- The app: the setting "Photos analysis" is gone, an older model opens in the viewer and in the editor.
+
+**Still to test on a phone:** a scan from start to saved model and "Export as 3D model" in the app itself, with the whole app's memory; one of our own textures in the
+viewer and the editor (the app can't read models that adb copied there); `.glb` export.
 
 ### Parallax: Settings → Import scans from another folder (review fixes, 2026-12-08)
 

@@ -16,7 +16,7 @@ Raw numbers: [`results/`](results/) (`own` = ours, `se2` = supereight2).
   the same.
 - **On the phone it leaves plenty of room for 30 fps at 4 cm**, measured outside the app. 3 cm fits on an
   idle phone, but not always on a busy one.
-- **Our own textures are clearly sharper than Tango3DR's**, but show a few more wrong spots and seams.
+- **Our own textures are clearly sharper than Tango3DR's**. Wrong spots: about as many. Seams: a little more visible.
 
 ## The model after a scan (what the app saves now)
 
@@ -93,7 +93,7 @@ Raw numbers of the app's models: [`results/app_phone.txt`](results/app_phone.txt
 
 Since 2026-12-23 our own code (`engine/texture.h`) puts the photos on the model; the app calls no Tango3DR function any more. How it
 works: [`engine/README.md`](../../engine/README.md). Below, the same models and the same photos: textured by Tango3DR on the phone, and by ours on the
-PC with the app's settings (4 pages of 2048 pixels). **Time and memory on the phone are not measured yet.**
+PC with the app's settings (4 pages of 2048 pixels). On the phone ours come out the same (detail 1.02 / 0.87 / 0.96, same pixels).
 
 Photo, Tango3DR, ours:
 
@@ -103,38 +103,64 @@ Photo, Tango3DR, ours:
 
 | | desk, Tango3DR | desk, ours | wall, Tango3DR | wall, ours | room, Tango3DR | room, ours |
 |---|---:|---:|---:|---:|---:|---:|
-| strength of fine detail, photo = 1 | 0.69 | **0.99** | 0.72 | **0.85** | 0.53 | **0.95** |
-| typical pixel on the surface, mm | 1.06 | 0.98 | 1.56 | 1.40 | 1.85 | 1.64 |
-| match with the photos, 1 = same | 0.79 | 0.80 | 0.88 | 0.89 | 0.77 | 0.77 |
-| places that match badly | **6.8 %** | 10.0 % | **2.2 %** | 3.3 % | **9.9 %** | 12.9 % |
-| colour step at seams | 9.1 | **7.6** | 6.7 | **6.0** | 6.6 | **6.0** |
-| the same at other triangle edges | 6.0 | 6.8 | 4.5 | 4.4 | 3.7 | 5.0 |
-| length of seams per m² of surface | **7.7 m** | 23 m | **7.1 m** | 16 m | **7.5 m** | 24 m |
+| strength of fine detail (1), photo = 1 | 0.69 | **0.99** | 0.72 | **0.86** | 0.53 | **0.93** |
+| fine detail where ARCore's poses put it (2), 1 = exactly | **0.31** | 0.05 | **0.39** | 0.09 | **0.30** | 0.05 |
+| typical pixel on the surface, mm | 1.06 | 0.98 | 1.56 | 1.39 | 1.85 | 1.61 |
+| match with the photos, up to 16 pixels beside (3) | 0.79 | 0.80 | 0.87 | 0.89 | 0.76 | 0.76 |
+| places that match badly, up to 16 pixels beside | **7.1 %** | 9.2 % | **3.0 %** | 4.2 % | **11.9 %** | 14.9 % |
+| match, up to 48 pixels beside | 0.83 | **0.85** | 0.88 | **0.92** | 0.81 | **0.85** |
+| places that match badly, up to 48 pixels beside | 2.6 % | 2.5 % | 1.1 % | 0.8 % | 4.2 % | 3.6 % |
+| colour step at seams (4) | **7.2** | 8.3 | 5.2 | 5.4 | **4.6** | 7.7 |
+| the same at other triangle edges (4) | 6.3 | 7.9 | 4.4 | 4.7 | 3.7 | 5.7 |
+| length of seams per m² of surface (4) | 8.5 m | 8.5 m | 7.5 m | **6.0 m** | 8.4 m | 8.5 m |
 | size of the pages, MB | **7** | 11 | **12** | 16 | **9** | 16 |
 
+1. How strong it is, not whether it is right: noise and detail in the wrong place count too.
+2. Low for ours because the photos were moved. The same textures without that step get 0.27 / 0.36 / 0.31, but then neighbouring photos
+   meet less well: colour steps at seams 9.8 / 6.1 / 8.4 instead of 8.3 / 5.4 / 7.7. Bad places without it: 9.4 / 3.0 / 18.8 % instead of
+   9.2 / 4.2 / 14.9 %, so a gain in the room, but a loss at the wall.
+3. 10 photos per scan. An older version of this table had only 4, which looked better for us.
+4. Only between triangles that a photo shows. An older version counted all; what no photo shows is smooth and made our steps look smaller
+   than Tango3DR's, and its many small pieces made our seams look two to three times as long. Neither is true.
+
 **Better:** clearly sharper, and hardly any double pictures. Tango3DR mixes several photos that don't quite agree; ours first moves the
-photos into place and then uses one photo per triangle. The colour steps at seams are smaller.
+photos into place and then uses one photo per triangle.
 
 **Worse:**
 
-- **More places that don't match the photos** (above). Where the shape is wrong, one photo can show a piece of something else, for example a strip
-  of the dresser on the door behind it; Tango3DR's mixing hides part of that.
-- **Two to three times as much seam**, and a few can be seen: the desk picture shows a slightly bluish patch with an edge on the white door.
+- **Seams show a little more**, most of all in the room, where the steps are also larger in comparison with other edges. The desk
+  picture shows one: a slightly bluish patch with an edge on the white door.
+- **Places that match badly** are more for ours if the picture may be 16 pixels beside, and about as many if it may be 48 (with 40, desk is worse for ours: 3.3 against 2.5 %).
+  Most of them show the right thing, but beside its place, as that photo's own pose is off. Tango3DR's blur forgives that. Real errors remain: where the
+  shape is wrong, one photo can show a piece of something else, for example a white strip of the door on the blue wall next to it.
+  Letting photos that disagree with the others count less (three variants) changed the share by -0.4 to +0.1 points: not clearly better, so not used.
 - **Files are a third to three quarters larger.** Finer detail compresses less.
 - **Colours are duller.** Ours keeps the colours of the photos; Tango3DR made them brighter and bluer.
-- 17 to 25 % of the triangles are seen by no usable photo (backs, hidden, or never in view). They get the colours around them, so they look smooth.
+- 16 to 25 % of the surface is seen by no usable photo (backs, hidden, or never in view). They get the colours around them, so they look smooth.
 
 | on the PC | desk (67 photos) | wall (135) | room (281) |
 |---|---:|---:|---:|
 | time | 12 s | 25 s | 48 s |
-| memory, at most | 78 MB | 142 MB | 163 MB |
+| memory, at most | 78 MB | 143 MB | 164 MB |
 
-Up to four threads for moving the photos, one for the rest. The memory is for texturing alone.
+| on the phone (Galaxy S20 FE) | desk (67 photos) | wall (135) | room (281) | long scan (684) |
+|---|---:|---:|---:|---:|
+| normal, 4 pages | 19 s, 137 MB | 35 s, 200 MB | 60 s, 211 MB | 138 s, 257 MB |
+| Poisson | 21 s, 160 MB | 40 s, 214 MB | 68 s, 247 MB | 161 s, 216 MB |
+| 1 page | 18 s, 116 MB | 28 s, 170 MB | 52 s, 188 MB | 168 s, 230 MB |
+| pixel in the texture, 4 pages / 1 page, mm | 0.50 / 1.41 | 1.22 / 2.88 | 1.25 / 3.32 | 1.92 / 4.74 |
+
+Up to four threads for moving the photos, one for the rest. The PC's memory is for texturing alone. The phone's is the most of a whole test program
+([`live_check`](../../tools/live_check/run.ps1), the app's release library), which had 36 to 80 MB before texturing; the app itself comes on top. One run each, battery 29 to 34 °C,
+Android killed nothing of ours. For comparison: the whole app with Tango3DR's textures reached 1225 MB with the long scan ([TESTING.md](../TESTING.md)); the whole app with ours
+is not measured yet.
+
+**Many triangles, few pages:** the room at 1 cm (996,000 triangles) gets pixels of 4.9 / 2.8 / 2.1 / 1.7 mm with 1 / 2 / 3 / 4 pages. The first version
+ran out of room: no texture at all with 1 page, 14.6 mm with 2.
 
 How it was measured: [`texture_detail.py`](../../tools/engine_eval/texture_detail.py) (detail, pixel),
-[`texture_match.py`](../../tools/engine_eval/texture_match.py) (small parts of 4 photos per scan, which may be a few pixels off),
-[`seams.py`](../../tools/engine_eval/seams.py) (difference of the colours 2 mm left and right of an edge, 0 to 255). `texture_detail.py` also prints how well detail lies where
-ARCore's poses put it. That number is low for ours, on purpose: the photos were moved.
+[`texture_match.py`](../../tools/engine_eval/texture_match.py) (small parts of 10 photos per scan; `--shift 48` for the larger distance),
+[`seams.py`](../../tools/engine_eval/seams.py) (difference of the colours 2 mm left and right of an edge, 0 to 255; `--seen`).
 
 **The settings:** number of pages and "simplify" work as before. "Poisson" also: it closes the holes, and what no photo sees there is transparent. **"Photos analysis" is
 gone**: it compared the photos first and left out bad ones, which now always happens.

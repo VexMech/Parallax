@@ -20,7 +20,7 @@ Android app: nothing in `scanner/` or `common/` is built or changed. Results and
 | `src/eval_texture.cc` | the app's texturing (`engine/texture.h`) on a dataset and a mesh: `--dataset DIR --mesh IN.obj --out OUT.obj`. Built by `engine/build.ps1` |
 | `texture_detail.py` | contrast and placement of a texture's fine detail, against the photos (its "corr" is only fair for textures that keep the photos where ARCore put them) |
 | `texture_match.py` | how well small parts of textured models match the photos, wherever they moved by a few pixels |
-| `seams.py` | colour steps at the seams of a texture, compared with steps elsewhere |
+| `seams.py` | colour steps at the seams of a texture, compared with steps elsewhere; `--seen` leaves out what no photo shows |
 | `texture_view.py` | a photo next to textured models seen from the same place |
 | `textured_obj.py` | reads a textured OBJ (for the four scripts above) |
 | `render.py` | offscreen side-by-side renders (shaded geometry + colour) from a dataset camera pose |
