@@ -70,6 +70,11 @@ and only during step 1.
    and slightly bent until it agrees with the others on the model. One that moved more than 5 cm goes back: it found a wrong place, e.g. on a regular pattern.
 2. **Look.** For every triangle, find the photos that really see it (nothing of the model in front), and rate them: near,
    straight on, sharp, away from edges of things in front, and showing the same colour as most others.
+   How sharp a photo is, all photos of the same places tell: about 20,000 triangles spread over the model compare the detail (slopes of the
+   brightness, in both directions, per metre of surface) of every photo there with nearly the best one, and the usual ratio is the photo's
+   sharpness. Comparing it only with the photos just before and after it failed when the phone turned fast: all of them were blurred alike.
+   One number per photo, not per place: on plain surfaces noise would win. A photo with too few such places (nothing to see on them, or
+   no other photo) is rated by how fast the phone turned and moved.
 3. **Even out the brightness** of the photos: one factor per photo and colour (`View::gain` can give a known one).
 4. **Choose** one photo per triangle, so that good photos win and seams stay short.
 5. **Hide the seams**: small colour corrections that fade out over each piece, and a short blend between both photos.

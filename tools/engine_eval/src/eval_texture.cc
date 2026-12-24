@@ -95,7 +95,7 @@ int main(int argc, char** argv) {
         view.width = width;
         view.height = height;
         const FrameInfo info = ds.ReadFrameInfo(i);
-        if (info.count >= 2) view.sharpness = (float)info.v[1];
+        if (info.count >= 1) view.time = info.v[0];
         view.camera = info.count == 6 ? parallax::Camera{(float)info.v[4], (float)info.v[5], (float)info.v[2], (float)info.v[3]}
                                       : parallax::Camera{(float)fx, (float)fy, (float)cx, (float)cy};
     }

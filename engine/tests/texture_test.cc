@@ -91,6 +91,17 @@ static Photo Blurred(const Photo& photo, int r) {
     return out;
 }
 
+// Mean over 2 r + 1 pixels along x, as if the phone had turned.
+static Photo Smeared(const Photo& photo, int r) {
+    Photo out = photo;
+    for (int y = 0; y < photo.height; ++y) for (int x = 0; x < photo.width; ++x) for (int k = 0; k < 3; ++k) {
+        int sum = 0;
+        for (int dx = -r; dx <= r; ++dx) sum += photo.rgb[(size_t)(y * photo.width + glm::clamp(x + dx, 0, photo.width - 1)) * 3 + k];
+        out.rgb[(size_t)(y * photo.width + x) * 3 + k] = (uint8_t)(sum / (2 * r + 1));
+    }
+    return out;
+}
+
 // The colour of the page at a place of a triangle, given by the weights of its corners.
 static glm::vec3 PageAt(const TexturedMesh& mesh, size_t t, const glm::vec3& w) {
     const glm::uvec3 i = mesh.uv_triangles[t];
@@ -320,7 +331,6 @@ static void TestSharpness() {
     const Mesh scene = Scene();
     std::vector<View> views = Cameras();
     const auto blurred = [](int v) { return v % 2 == 1; };
-    for (int v = 0; v < (int)views.size(); ++v) views[v].sharpness = blurred(v) ? 40.0f : 100.0f;
     TextureSettings settings;
     settings.page_size = 1024;
     TexturedMesh out;
@@ -332,6 +342,45 @@ static void TestSharpness() {
     for (int v : out.view) if (v >= 0) bad += blurred(v), ++all;
     printf("  %.1f %% of the triangles have a blurred photo\n", 100.0 * bad / all);
     CHECK(bad < all / 20);
+}
+
+// Two passes over the same place: first slow, then fast and nearer, so that all photos of that one are smeared alike and
+// comparing each with those before and after it shows nothing. Without a pattern only the speed tells them apart.
+static void TestFastPass() {
+    printf("a fast pass, nearer than the slow one\n");
+    const Mesh scene = Scene();
+    const int slow = 9;
+    std::vector<View> views = Cameras();
+    for (int i = 0; i < slow; ++i) {
+        views[i].time = 100 + 0.9 * i;
+        View view = views[i];
+        view.time = 200 + 0.1 * i;
+        view.camera_to_world[3].z = 0.4f;
+        views.push_back(view);
+    }
+    TextureSettings settings;
+    settings.page_size = 1024;
+    settings.align = false;
+    TexturedMesh out;
+    for (int kind = 0; kind < 3; ++kind) {  // pattern and speed, only the pattern, only the speed
+        if (kind == 1) for (View& view : views) view.time = -1;
+        if (kind == 2) for (int i = 0; i < 2 * slow; ++i) views[i].time = i < slow ? 100 + 0.9 * i : 200 + 0.1 * (i - slow);
+        CHECK(MakeTextures(scene, views, settings, [&](int v, int shrink, Photo& photo) {
+            photo = Take(views[v], shrink);
+            if (v >= slow) photo = Smeared(photo, 24 / shrink);
+            if (kind == 2) std::fill(photo.rgb.begin(), photo.rgb.end(), (uint8_t)128);
+            return true;
+        }, kQuiet, out));
+        size_t bad = 0, all = 0;  // where both passes show it
+        for (size_t t = 0; t < out.triangles.size(); ++t) {
+            const glm::vec3 p = Middle(out, t);
+            if (out.view[t] < 0 || std::fabs(p.x) > 1 || std::fabs(p.y) > 0.6f) continue;
+            bad += out.view[t] >= slow;
+            ++all;
+        }
+        printf("  %.1f %% of the triangles have a smeared photo\n", 100.0 * bad / all);
+        CHECK(all > 1000 && bad < all / 20);
+    }
 }
 
 // A thing in front of a large triangle, which none of its corners and not its middle shows.
@@ -728,7 +777,7 @@ static void TestFile() {
 }
 
 int main(int argc, char** argv) {
-    const std::pair<const char*, void (*)()> tests[] = {{"colours", TestColours}, {"exposure", TestExposure}, {"seams", TestSeams}, {"fade", TestFade}, {"passer", TestPasserBy}, {"sharp", TestSharpness},
+    const std::pair<const char*, void (*)()> tests[] = {{"colours", TestColours}, {"exposure", TestExposure}, {"seams", TestSeams}, {"fade", TestFade}, {"passer", TestPasserBy}, {"sharp", TestSharpness}, {"fast", TestFastPass},
         {"large", TestLargeTriangles}, {"places", TestPlaces}, {"pattern", TestPattern}, {"broken", TestBrokenPhotos}, {"needles", TestNeedles}, {"specks", TestSpecks},
         {"tiny", TestTinyPieces}, {"few", TestFewPages}, {"pack", TestPack}, {"simplify", TestSimplify}, {"file", TestFile}};
     for (const auto& test : tests) if (argc < 2 || !std::strcmp(argv[1], test.first)) test.second();

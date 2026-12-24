@@ -119,11 +119,11 @@ namespace oc {
                 view.width = width;
                 view.height = height;
                 view.camera_to_world = dataset->ReadPose(i)[COLOR_CAMERA];
-                //old datasets have the last frame's camera only, and no sharpness
+                //old datasets have the last frame's camera only
                 view.camera = {(float)fx, (float)fy, (float)cx, (float)cy};
                 double info[6];
                 const int known = dataset->ReadFrameInfo(i, info);
-                if (known >= 2) view.sharpness = (float)info[1];
+                if (known >= 1) view.time = info[0];
                 if (known >= 6) view.camera = {(float)info[4], (float)info[5], (float)info[2], (float)info[3]};
             }
             return views;
@@ -162,9 +162,10 @@ namespace oc {
             };
             const auto show = [&](parallax::TextureStep step, int done, int count) {
                 const std::string of = "/" + std::to_string(count);
+                const int photos = (int)views.size();   //aligned once, looked at twice
                 switch (step) {
-                    case parallax::TextureStep::kAlign: progress("ANALYSE " + std::to_string(done) + "/" + std::to_string(2 * count)); break;
-                    case parallax::TextureStep::kLook: progress("ANALYSE " + std::to_string(count + done) + "/" + std::to_string(2 * count)); break;
+                    case parallax::TextureStep::kAlign: progress("ANALYSE " + std::to_string(done) + "/" + std::to_string(3 * photos)); break;
+                    case parallax::TextureStep::kLook: progress("ANALYSE " + std::to_string(photos + done) + "/" + std::to_string(3 * photos)); break;
                     case parallax::TextureStep::kPlan: progress("UNWRAP"); break;
                     case parallax::TextureStep::kPaint: progress("IMAGE " + std::to_string(done) + of); break;
                 }
