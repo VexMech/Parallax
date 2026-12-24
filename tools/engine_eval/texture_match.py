@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Does a textured model look like the photos of its scan, allowing small shifts?
 
-  python tools/engine_eval/texture_match.py DATASET a.obj b.obj ... [--frames 10]
+  python tools/engine_eval/texture_match.py DATASET a.obj b.obj ... [--frames 10] [--shift 16]
 
 Each model is drawn from the place of some of the photos (texture_view.py). Every 12 cm or so of the picture (64 x 64 photo
-pixels) with some contrast is compared with the photo at the best of all shifts up to 16 pixels. Printed per model:
+pixels) with some contrast is compared with the photo at the best of all shifts up to 16 pixels (--shift). Printed per model:
   match  mean correlation (1 = the same picture). Blur, double images and seams make it lower; colour and exposure do not
   bad    share of the places below 0.5
   shift  median distance of the best shift from the usual one in that photo (photo pixels): marks in the wrong place
@@ -15,10 +15,10 @@ from scipy.ndimage import uniform_filter
 from PIL import Image
 from texture_view import camera, draw
 
-ap = argparse.ArgumentParser(); ap.add_argument('dataset'); ap.add_argument('models', nargs='+'); ap.add_argument('--frames', type=int, default=10)
+ap = argparse.ArgumentParser(); ap.add_argument('dataset'); ap.add_argument('models', nargs='+'); ap.add_argument('--frames', type=int, default=10); ap.add_argument('--shift', type=int, default=16)
 a = ap.parse_args()
 n, W, H = map(int, open(a.dataset + '/state.txt').read().split()[:3])
-S, B, R = 0.5, 32, 8
+S, B, R = 0.5, 32, a.shift // 2
 total = {p: [[], []] for p in a.models}
 for f in np.linspace(0, n - 1, a.frames + 2).astype(int)[1:-1]:
     if not os.path.exists('%s/%08d.mat' % (a.dataset, f)): continue

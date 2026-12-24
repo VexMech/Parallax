@@ -1,9 +1,10 @@
 // Puts the photos of a scan dataset onto a mesh with engine/texture.h, on the PC, as the app does after a scan.
 //
 // eval_texture --dataset DIR --mesh IN.obj --out OUT.obj [--world 1] [--pages 4] [--page-size 2048] [--simplify 1]
-//              [--finest 0.0005] [--align 1] [--hide-unseen 1] [--views FILE.txt]
+//              [--finest 0.0005] [--align 1] [--hide-unseen 1] [--fit 1] [--views FILE.txt]
 // The mesh is in the frame of the app's saved models (so a model textured by Tango3DR can be textured again), with --world 1
-// in ARCore's. --views: writes which photo each triangle got.
+// in ARCore's. --fit 0: never simplifies the mesh to make it fit.
+// --views: writes which photo each triangle got.
 #include <csetjmp>
 #include <cstdio>
 
@@ -104,6 +105,7 @@ int main(int argc, char** argv) {
     settings.finest = (float)number("finest", settings.finest);
     settings.align = number("align", 1) > 0;
     settings.hide_unseen = args.count("hide-unseen") > 0;
+    settings.simplify = number("fit", 1) > 0;
     Clock clock;
     double read = 0, paint = 0, plan = 0, look = 0;
     if (number("simplify", 1) > 1) {
@@ -136,12 +138,17 @@ int main(int argc, char** argv) {
         if (!png_image_write_to_file(&image, (folder + parallax::PageName(path, i)).c_str(), 0, out.pages[i].rgba.data(), 0, nullptr)) return 1;
     }
     if (!parallax::WriteObj(out, path, to_export)) return 1;
-    size_t unseen = 0;
-    for (int v : out.view) unseen += v < 0;
-    printf("%zu triangles, %.2f %% unseen, %d charts, %d of %d photos, %zu pages, %.2f mm | align %.1f s, look %.1f s, plan %.1f s, paint %.1f s, "
-           "all %.1f s, of that reading %.1f s | peak %.0f MB\n",
-           out.triangles.size(), 100.0 * unseen / out.triangles.size(), out.charts, out.views_used, count, out.pages.size(), out.texel * 1000,
-           (look - start) / 1000, (plan - look) / 1000, (paint - plan) / 1000, (end - paint) / 1000, (end - start) / 1000, read / 1000, processMemory().peak_private_mb);
+    double unseen = 0, all = 0;  // m2
+    for (size_t t = 0; t < out.view.size(); ++t) {
+        const glm::vec3 a = out.vertices[out.triangles[t].x], b = out.vertices[out.triangles[t].y] - a, c = out.vertices[out.triangles[t].z] - a;
+        const double area = glm::length(glm::cross(b, c)) / 2;
+        all += area;
+        if (out.view[t] < 0) unseen += area;
+    }
+    printf("%zu triangles, %.2f %% of the surface unseen, %d charts, %d of %d photos, %zu pages, %.2f mm | align %.1f s, look %.1f s, plan %.1f s, paint %.1f s, "
+           "all %.1f s, of that reading %.1f s | peak %.0f MB | simplified %.0f\n",
+           out.triangles.size(), 100 * unseen / all, out.charts, out.views_used, count, out.pages.size(), out.texel * 1000,
+           (look - start) / 1000, (plan - look) / 1000, (paint - plan) / 1000, (end - paint) / 1000, (end - start) / 1000, read / 1000, processMemory().peak_private_mb, out.simplified);
     if (args.count("views")) {
         FILE* f = fopen(args["views"].c_str(), "w");
         for (int v : out.view) fprintf(f, "%d\n", v);
