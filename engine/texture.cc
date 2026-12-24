@@ -435,7 +435,7 @@ std::vector<float> Texturer::Sharpness() {
     for (size_t i = 0, j; i < ratings.size(); i = j) {
         for (j = i; j < ratings.size() && ratings[j].triangle == ratings[i].triangle;) ++j;
         if (j - i < 3) continue;
-        const auto nearly = ratings.begin() + i + (j - i - 1) * 9 / 10;
+        const auto nearly = ratings.begin() + j - 2;  // the second best: one photo alone may be wrong
         std::nth_element(ratings.begin() + i, nearly, ratings.begin() + j, [](const Rating& a, const Rating& b) { return a.detail < b.detail; });
         const Rating best = *nearly;
         const float weight = area_[best.triangle] * (1 - best.noise / best.detail);

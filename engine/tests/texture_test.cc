@@ -362,9 +362,13 @@ static void TestFastPass() {
     settings.page_size = 1024;
     settings.align = false;
     TexturedMesh out;
-    for (int kind = 0; kind < 3; ++kind) {  // pattern and speed, only the pattern, only the speed
+    for (int kind = 0; kind < 4; ++kind) {  // pattern and speed, only the pattern, only the speed, thirty fast passes and only the pattern
         if (kind == 1) for (View& view : views) view.time = -1;
         if (kind == 2) for (int i = 0; i < 2 * slow; ++i) views[i].time = i < slow ? 100 + 0.9 * i : 200 + 0.1 * (i - slow);
+        if (kind == 3) {
+            for (int i = slow; i < 30 * slow; ++i) views.push_back(views[i]);
+            for (View& view : views) view.time = -1;
+        }
         CHECK(MakeTextures(scene, views, settings, [&](int v, int shrink, Photo& photo) {
             photo = Take(views[v], shrink);
             if (v >= slow) photo = Smeared(photo, 24 / shrink);
