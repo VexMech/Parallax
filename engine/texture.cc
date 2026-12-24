@@ -40,7 +40,7 @@ const int kCell = 4;                  // pixels; pieces are placed in steps of t
 const int kPad = 2;                   // pixels around each piece
 const float kUnseenTexel = 0.008f;    // m; places without a photo need no detail
 const float kUnseenCoarser = 4;       // ... and at least this many times larger pixels
-const int kFlatStep = 8;              // pieces of a few pixels share a colour, if theirs differ less than this
+const int kFlatStep = 8;              // pieces of a few pixels share a colour, if theirs differ less than this; more if there is no room
 const float kCoarse = 0.005f;         // m; if texture pixels get larger, a simpler mesh is tried ...
 const float kWasted = 1.5f;           // ... unless they are less than this many times larger than the surface needs
 const float kSimpler = 3;             // each time this many times fewer vertices
@@ -712,6 +712,7 @@ bool Texturer::Arrange() {
         return cells;
     };
     texel_ = settings_.finest;
+    int step = kFlatStep;
     for (int attempt = 0; attempt < 200; ++attempt) {
         double needed = 0;
         size_t count = 0;
@@ -734,7 +735,7 @@ bool Texturer::Arrange() {
             if (hide || std::max(size.x, size.y) * chart.scale <= 2 * kCell - 1 - 2 * kPad) {
                 glm::vec3 mean(0);
                 for (uint32_t t : chart.triangles) for (int k = 0; k < 3; ++k) mean += colour_[mesh_.triangles[t][k]] / (3.0f * chart.triangles.size());
-                const std::array<int, 3> like = {ToByte(mean.x) / kFlatStep, ToByte(mean.y) / kFlatStep, ToByte(mean.z) / kFlatStep};
+                const std::array<int, 3> like = {ToByte(mean.x) / step, ToByte(mean.y) / step, ToByte(mean.z) / step};
                 const auto found = flats.emplace(hide ? std::array<int, 3>{-1, -1, -1} : like, (int)flats_.size());
                 if (found.second) flats_.emplace_back();
                 chart.flat = found.first->second;
@@ -749,6 +750,7 @@ bool Texturer::Arrange() {
         needed += (double)flats_.size() * kCell * kCell;
         shapes.resize(count);
         if (needed > room) {
+            if ((double)flats_.size() * kCell * kCell > room / 2) step *= 2;
             texel_ *= std::max(1.02f, (float)std::sqrt(needed / room));
             continue;
         }
