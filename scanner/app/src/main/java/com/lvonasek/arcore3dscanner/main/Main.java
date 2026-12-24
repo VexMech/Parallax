@@ -565,7 +565,8 @@ public class Main extends AbstractActivity implements View.OnClickListener,
       setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);
     } else {
       CommonDialogs.setImmersive(getWindow());
-      mIndicators = new Indicators(this);
+      if (mIndicators == null)   //its thread goes on after a pause
+        mIndicators = new Indicators(this);
     }
   }
 

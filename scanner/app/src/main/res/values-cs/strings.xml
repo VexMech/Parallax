@@ -186,7 +186,7 @@
     <!-- Scanning guidance (ScanGuidance.java) !-->
     <string name="hint_move_sideways">Pohybujte se pomalu a do strany</string>
     <string name="hint_too_fast">Příliš rychle</string>
-    <string name="hint_turning">Otáčíte se na místě</string>
+    <string name="hint_turning">Pohybujte se do strany</string>
     <string name="hint_few_features">Málo detailů, miřte na texturovanou plochu</string>
     <string name="hint_dark">Příliš tma</string>
     <string name="hint_little_depth">Málo hloubky</string>

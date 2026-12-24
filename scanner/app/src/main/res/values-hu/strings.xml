@@ -186,7 +186,7 @@
     <!-- Scanning guidance (ScanGuidance.java) !-->
     <string name="hint_move_sideways">Mozogjon lassan, oldalirányban</string>
     <string name="hint_too_fast">Túl gyors</string>
-    <string name="hint_turning">Egy helyben forog</string>
+    <string name="hint_turning">Mozogjon oldalra</string>
     <string name="hint_few_features">Kevés részlet, célozzon mintázott felületre</string>
     <string name="hint_dark">Túl sötét</string>
     <string name="hint_little_depth">Kevés mélységadat</string>

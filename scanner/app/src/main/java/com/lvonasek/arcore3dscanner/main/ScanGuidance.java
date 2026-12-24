@@ -5,16 +5,12 @@ import android.content.res.Resources;
 import com.lvonasek.arcore3dscanner.R;
 
 /**
- * On-screen scanning hint ("move slowly and sideways").
- *
- * The native side (common/arcore/arcore.cc, ARCore::UpdateGuidance) decides from ARCore's
- * tracking state and failure reason, the camera's angular and linear speed, and how much
- * fresh, confident raw depth arrives. Camera-only depth needs sideways motion (parallax),
- * so every hint ends with "move slowly and sideways".
+ * On-screen scanning message. The native side (common/arcore/guidance.h) decides which one.
+ * Camera-only depth needs sideways motion (parallax), so every message says to move that way.
  */
 public final class ScanGuidance {
 
-  // Must match oc::ScanHint in common/arcore/arcore.h
+  // Must match oc::ScanHint in common/arcore/guidance.h
   static final int HINT_NONE = 0;
   static final int HINT_TOO_FAST = 1;
   static final int HINT_TURNING = 2;
@@ -40,8 +36,7 @@ public final class ScanGuidance {
         reason = r.getString(R.string.hint_too_fast);
         break;
       case HINT_TURNING:
-        reason = r.getString(R.string.hint_turning);
-        break;
+        return r.getString(R.string.hint_turning);
       case HINT_FEW_FEATURES:
         reason = r.getString(R.string.hint_few_features);
         break;

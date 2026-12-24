@@ -19,6 +19,7 @@ public class Indicators implements Runnable {
     private ActivityManager.MemoryInfo mMemoryInfo;
     private AbstractActivity mMain;
     private String mOverrideMessage;
+    private String mEvent = "";
     private boolean mRunning;
 
     private LinearLayout mLayoutInfo;
@@ -68,13 +69,18 @@ public class Indicators implements Runnable {
     @Override
     public void run()
     {
-        while (mRunning) {
+        for (int tick = 1; mRunning; tick++) {
             try
             {
-                Thread.sleep(1000);
+                Thread.sleep(200);
             } catch (InterruptedException e)
             {
                 e.printStackTrace();
+            }
+            //the scanning message 5 times per second, the rest once
+            if (tick % 5 != 0) {
+                mMain.runOnUiThread(this::updateMessage);
+                continue;
             }
             mMain.runOnUiThread(() -> {
                 //memory info
@@ -111,19 +117,26 @@ public class Indicators implements Runnable {
                     mInfoRight.setTextColor(Color.WHITE);
 
                 //update info about AR
-                String event = JNI.getEvent(mMain.getResources());
-                if (event.isEmpty() && (mMain instanceof Main) && ((Main) mMain).isRecording()) {
-                    event = ScanGuidance.getHint(mMain.getResources());
-                }
-                updateText(event);
+                mEvent = JNI.getEvent(mMain.getResources());
+                updateMessage();
             });
         }
+    }
+
+    private void updateMessage() {
+        String text = mEvent;
+        if (text.isEmpty() && (mMain instanceof Main) && ((Main) mMain).isRecording()) {
+            text = ScanGuidance.getHint(mMain.getResources());
+        }
+        updateText(text);
     }
 
     private void updateText(String text) {
         if (mOverrideMessage != null) {
             text = mOverrideMessage;
         }
+        if (text.contentEquals(mInfoLog.getText()))
+            return;
         mInfoLog.setVisibility(text.length() > 0 ? View.VISIBLE : View.GONE);
         mInfoLog.setText(text);
     }

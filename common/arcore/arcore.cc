@@ -380,7 +380,7 @@ namespace oc {
         ArSession_resume(ar_session_);
         camera.InitializeGlContent();
         texture_initialized_ = false;
-        last_motion_ns = 0;
+        guidance_.Reset();
     }
 
     void ARCore::OnDisplayGeometryChanged(int display_rotation, int width, int height) {
@@ -1457,36 +1457,20 @@ namespace oc {
         ArImage_release(image);
     }
 
-    // Motion and depth-quality guidance ("move slowly and sideways"). Depth from motion
-    // needs parallax: sideways translation, not turning in place, and not so fast that
-    // frames blur or tracking breaks. Called once per frame from Process().
+    // Finds out what Guidance needs to know about this frame. Called once per frame from Process().
     void ARCore::UpdateGuidance() {
-        // motion from the physical camera pose
-        glm::vec3 position = glm::vec3(sensor_pose_[3]);
-        glm::quat rotation = glm::quat_cast(glm::mat3(sensor_pose_));
-        bool tracking = tracking_state_ == AR_TRACKING_STATE_TRACKING;
-        if (tracking && last_motion_ns > 0 && frame_timestamp_ns > last_motion_ns) {
-            float dt = (frame_timestamp_ns - last_motion_ns) * 1e-9f;
-            if (dt < 0.5f) {
-                float lin = glm::distance(position, last_position) / dt;
-                glm::quat dq = glm::inverse(last_rotation) * rotation;
-                float angle = 2.0f * acosf(glm::clamp(fabsf(dq.w), 0.0f, 1.0f));
-                float ang = glm::degrees(angle) / dt;
-                const float k = glm::clamp(dt / 0.3f, 0.0f, 1.0f);   // ~0.3 s smoothing
-                linear_speed += (lin - linear_speed) * k;
-                angular_speed += (ang - angular_speed) * k;
-            }
-        }
-        if (tracking) {
-            last_motion_ns = frame_timestamp_ns;
-            last_position = position;
-            last_rotation = rotation;
-        } else {
-            last_motion_ns = 0;
-        }
+        Guidance::Frame frame;
+        frame.time_ns = frame_timestamp_ns;
+        frame.tracking = tracking_state_ == AR_TRACKING_STATE_TRACKING;
+        if (tracking_failure_ == AR_TRACKING_FAILURE_REASON_EXCESSIVE_MOTION) frame.failure = HINT_TOO_FAST;
+        if (tracking_failure_ == AR_TRACKING_FAILURE_REASON_INSUFFICIENT_FEATURES) frame.failure = HINT_FEW_FEATURES;
+        if (tracking_failure_ == AR_TRACKING_FAILURE_REASON_INSUFFICIENT_LIGHT) frame.failure = HINT_DARK;
+        frame.uses_depth = useDepth;
+        frame.position = glm::vec3(sensor_pose_[3]);    // of the physical camera
+        frame.rotation = glm::quat_cast(glm::mat3(sensor_pose_));
 
         // depth: fresh frames per second and the share of confident raw pixels
-        if (useDepth && tracking) {
+        if (useDepth && frame.tracking) {
             ArImage* image = nullptr;
             if ((ArFrame_acquireRawDepthImage16Bits(ar_session_, ar_frame_, &image) == AR_SUCCESS) && image) {
                 int64_t ts = 0;
@@ -1496,6 +1480,7 @@ namespace oc {
                     float dt = stats_depth_timestamp_ > 0 ? (ts - stats_depth_timestamp_) * 1e-9f : 0;
                     stats_depth_timestamp_ = ts;
                     stats_fresh_++;
+                    frame.new_depth = true;
                     if (dt > 0 && dt < 2) fresh_rate += (1.0f / dt - fresh_rate) * 0.2f;
                     const int minConfidence = has_depth_sensor ? kMinConfidenceTof : kMinConfidenceSfm;
                     ArImage* confImage = nullptr;
@@ -1531,39 +1516,8 @@ namespace oc {
                 }
             }
         }
-        if (tracking) {
-            if (tracking_since_ns_ == 0) tracking_since_ns_ = frame_timestamp_ns;
-        } else {
-            tracking_since_ns_ = 0;
-        }
-
-        int candidate = HINT_NONE;
-        if (!tracking) {
-            if (tracking_failure_ == AR_TRACKING_FAILURE_REASON_EXCESSIVE_MOTION) candidate = HINT_TOO_FAST;
-            else if (tracking_failure_ == AR_TRACKING_FAILURE_REASON_INSUFFICIENT_FEATURES) candidate = HINT_FEW_FEATURES;
-            else if (tracking_failure_ == AR_TRACKING_FAILURE_REASON_INSUFFICIENT_LIGHT) candidate = HINT_DARK;
-        } else if ((angular_speed > 50.0f) || (linear_speed > 0.6f)) {
-            candidate = HINT_TOO_FAST;
-        } else if ((angular_speed > 15.0f) && (linear_speed < 0.04f)) {
-            candidate = HINT_TURNING;
-        } else if (useDepth && (frame_timestamp_ns - tracking_since_ns_ > 3000000000LL) &&
-                   ((fresh_rate < 2.0f) || (depth_coverage < 0.10f))) {
-            candidate = HINT_LITTLE_DEPTH;
-        }
-
-        // show a hint after it has held for 0.5 s; keep it at least 1.5 s
-        int shown = g_hint;
-        if (candidate != pending_hint) {
-            pending_hint = candidate;
-            hint_since_ns = frame_timestamp_ns;
-        }
-        int64_t held = frame_timestamp_ns - hint_since_ns;
-        if ((candidate != shown) && (held > 500000000LL)) {
-            if ((candidate != HINT_NONE) || (frame_timestamp_ns - hint_shown_ns_ > 1500000000LL)) {
-                g_hint = candidate;
-                hint_shown_ns_ = frame_timestamp_ns;
-            }
-        }
+        frame.coverage = depth_coverage;
+        g_hint = guidance_.Update(frame);
     }
 
     void ARCore::LogTelemetry() {
@@ -1588,7 +1542,7 @@ namespace oc {
                   (t.unavailable_frames - last_log_unavail) / s,
                   (t.smooth_frames - last_log_smooth) / s, (t.smooth_fresh - last_log_smooth_fresh) / s,
                   t.width, t.height, t.valid, t.confident, t.accepted, t.hole_filled, t.rejected_outlier,
-                  t.rejected_range, depth_coverage, fresh_rate, angular_speed, linear_speed, (int)g_hint,
+                  t.rejected_range, depth_coverage, fresh_rate, guidance_.AngularSpeed(), guidance_.LinearSpeed(), (int)g_hint,
                   (t.camera_images - last_log_images) / s, (long long)t.camera_image_failures, colour_ms_,
                   depth_fx_, depth_fy_, depth_cx_, depth_cy_);
         last_log_ns = frame_timestamp_ns;

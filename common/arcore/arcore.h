@@ -4,22 +4,12 @@
 #include <map>
 #include <jni.h>
 #include <arcore/camera.h>
+#include <arcore/guidance.h>
 #include <data/image.h>
 #include <data/mesh.h>
 #include <gl/renderer.h>
 
 namespace oc {
-
-    // Scanning guidance shown to the user (see ARCore::UpdateGuidance and
-    // scanner/.../main/ScanGuidance.java, which mirrors these values).
-    enum ScanHint {
-        HINT_NONE = 0,
-        HINT_TOO_FAST = 1,          // ARCore says "excessive motion", or the camera moves/turns too fast
-        HINT_TURNING = 2,           // the camera turns in place: depth from motion needs sideways motion
-        HINT_FEW_FEATURES = 3,      // ARCore: insufficient features
-        HINT_DARK = 4,              // ARCore: insufficient light
-        HINT_LITTLE_DEPTH = 5       // few fresh / confident raw depth pixels
-    };
 
     // Counters for the camera-only depth front end. Logged once per second
     // (logcat tag "3DScanDepth") and used for the scanning hint.
@@ -164,17 +154,10 @@ namespace oc {
         int64_t lastSmoothTimestamp = 0;
         DepthTelemetry depth_telemetry;
 
-        // motion and depth quality for the scanning hint
-        int64_t last_motion_ns = 0;
-        glm::vec3 last_position = glm::vec3(0);
-        glm::quat last_rotation = glm::quat(1, 0, 0, 0);
-        float angular_speed = 0;     // deg/s, smoothed
-        float linear_speed = 0;      // m/s, smoothed
+        // the scanning message, and what else the log says about the raw depth
+        Guidance guidance_;
         float depth_coverage = 0;    // share of confident raw pixels in fresh frames, smoothed
         float fresh_rate = 0;        // fresh raw depth frames per second, smoothed
-        int64_t hint_since_ns = 0;
-        int64_t hint_shown_ns_ = 0;
-        int64_t tracking_since_ns_ = 0;
         int64_t cpu_image_ns_ = -1;          // frame whose colour came from the CPU image
         int64_t last_points_request_ns_ = 0; // last UpdateFeaturePoints (app.cc: recording)
         int recording_ = -1;                 // -1 unknown (inferred), 0 no, 1 yes
@@ -182,7 +165,6 @@ namespace oc {
         float colour_ms_ = 0;
         int64_t stats_depth_timestamp_ = 0;
         long long stats_fresh_ = 0, last_log_stats_fresh_ = 0;
-        int pending_hint = HINT_NONE;
         int64_t last_log_ns = 0;
         long long last_log_fresh = 0, last_log_repeat = 0, last_log_unavail = 0;
         long long last_log_smooth = 0, last_log_smooth_fresh = 0, last_log_images = 0;
