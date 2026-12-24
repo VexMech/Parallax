@@ -8,8 +8,11 @@
 #include <algorithm>
 #include <atomic>
 #include <cmath>
+#include <exception>
 #include <functional>
+#include <mutex>
 #include <random>
+#include <system_error>
 #include <thread>
 
 #include "texture.h"
@@ -20,6 +23,7 @@ namespace {
 
 const int kShrink = 4;               // the photos are compared at this fraction of their size
 const size_t kPoints = 120000;       // on the surface
+const size_t kMostSights = 25000;    // of them per photo
 const int kDepthShrink = 6;          // hidden points are found at this fraction
 const float kHidden = 0.03f;         // m; behind something else by this much
 const float kFlattest = 0.35f;       // cosine; photos seeing a point from flatter don't say much about it
@@ -27,6 +31,7 @@ const int kCoarseRounds = 40, kFineRounds = 25, kBendRounds = 25;
 const float kNoise = 0.15f;          // usual difference between two photos (of the filtered brightness)
 const float kPlaceError = 0.02f;     // m, expected error of the phone's place
 const float kTurnError = 0.02f;      // radians
+const float kFarthest = 0.05f;       // m; a photo that moved further found the wrong place, e.g. on a regular pattern
 const float kBendError = 12, kBendStep = 3;  // photo pixels: expected bending, and its change from one grid point to the next
 
 struct Grey {
@@ -73,8 +78,8 @@ Grey Filter(std::vector<float> image, int width, int height, float fine, float w
 
 // Value and slope between the pixels.
 bool Sample(const Grey& image, const glm::vec2& at, float& value, glm::vec2& slope) {
-    const int x = (int)std::floor(at.x), y = (int)std::floor(at.y);
-    if (x < 1 || y < 1 || x >= image.width - 2 || y >= image.height - 2) return false;
+    if (!(at.x >= 1 && at.y >= 1 && at.x < image.width - 2 && at.y < image.height - 2)) return false;
+    const int x = (int)at.x, y = (int)at.y;
     const float fx = at.x - x, fy = at.y - y;
     const int8_t* p = &image.values[(size_t)y * image.width + x];
     const int w = image.width;
@@ -84,15 +89,29 @@ bool Sample(const Grey& image, const glm::vec2& at, float& value, glm::vec2& slo
     return true;
 }
 
-// f(0) .. f(count - 1), on a few threads.
+// f(0) .. f(count - 1), on a few threads. An exception (no memory) comes out here, after all of them have stopped.
 template <typename F>
 void ForEach(size_t count, const F& f) {
     std::atomic<size_t> next{0};
-    const auto work = [&] { for (size_t i; (i = next++) < count;) f(i); };
+    std::mutex mutex;
+    std::exception_ptr error;
+    const auto work = [&] {
+        try {
+            for (size_t i; (i = next++) < count;) f(i);
+        } catch (...) {
+            next = count;
+            std::lock_guard<std::mutex> lock(mutex);
+            if (!error) error = std::current_exception();
+        }
+    };
     std::vector<std::thread> threads;
-    for (unsigned i = 1; i < std::min(4u, std::thread::hardware_concurrency()); ++i) threads.emplace_back(work);
+    threads.reserve(3);
+    try {
+        for (unsigned i = 1; i < std::min(4u, std::thread::hardware_concurrency()); ++i) threads.emplace_back(work);
+    } catch (const std::system_error&) {}  // no more threads: those there are do it
     work();
     for (std::thread& thread : threads) thread.join();
+    if (error) std::rethrow_exception(error);
 }
 
 // Solves a x = b for a symmetric positive matrix of size n whose entries further than `band` from the diagonal are 0
@@ -138,7 +157,7 @@ glm::mat4 Motion(const glm::vec3& turn, const glm::vec3& shift) {
 class Aligner {
 public:
     Aligner(const Mesh& mesh, const std::vector<View>& views, std::vector<PhotoPlace>& places)
-        : mesh_(mesh), views_(views), places_(places), sights_(views.size()), change_(views.size(), {0, 0, 0, 0, 0, 0}) {}
+        : mesh_(mesh), views_(views), places_(places), start_(places), sights_(views.size()), change_(views.size(), {0, 0, 0, 0, 0, 0}) {}
 
     void Run(const LoadPhoto& load, const std::function<void(int)>& progress) {
         progress_ = progress;
@@ -164,8 +183,10 @@ public:
             FindSights(v);
         }
         Rounds(coarse, kCoarseRounds, false);
+        PutBack();
         std::vector<Grey>().swap(coarse);
         Rounds(fine, kFineRounds, false);
+        PutBack();
         Rounds(fine, kBendRounds, true);
     }
 
@@ -202,7 +223,7 @@ private:
         for (uint32_t i = 0; i < points_.size(); ++i) {
             const glm::vec3 p(places_[v].to_camera * glm::vec4(points_[i], 1.0f));
             if (p.z < 0.1f) continue;
-            const int x = (int)std::lround(small.fx * p.x / p.z + small.cx), y = (int)std::lround(small.fy * p.y / p.z + small.cy);
+            const int x = ToInt(std::round(small.fx * p.x / p.z + small.cx), 0, width), y = ToInt(std::round(small.fy * p.y / p.z + small.cy), 0, height);
             if (x < 1 || y < 1 || x >= width - 1 || y >= height - 1) continue;
             const glm::vec3 normal = glm::mat3(places_[v].to_camera) * normals_[i];
             const float cosine = -glm::dot(normal, p) / glm::length(p);
@@ -214,7 +235,24 @@ private:
             }
             if (!hidden) sights_[v].push_back({i, cosine * cosine / (1 + p.z * p.z), 0});
         }
+        // The same points for all photos: they are compared at those that others see too.
+        if (sights_[v].size() > kMostSights) {
+            const auto order = [](const Sight& s) { return s.point * 2654435761u; };  // as good as random, no two the same
+            std::nth_element(sights_[v].begin(), sights_[v].begin() + kMostSights, sights_[v].end(),
+                             [&](const Sight& a, const Sight& b) { return order(a) < order(b); });
+            sights_[v].resize(kMostSights);
+            std::sort(sights_[v].begin(), sights_[v].end(), [](const Sight& a, const Sight& b) { return a.point < b.point; });
+        }
         sights_[v].shrink_to_fit();
+    }
+
+    void PutBack() {
+        for (size_t v = 0; v < places_.size(); ++v) {
+            const glm::vec3 now(glm::inverse(places_[v].to_camera)[3]), before(glm::inverse(start_[v].to_camera)[3]);
+            if (glm::distance(now, before) <= kFarthest) continue;
+            places_[v] = start_[v];
+            change_[v].fill(0);
+        }
     }
 
     void Rounds(const std::vector<Grey>& images, int rounds, bool bend) {
@@ -340,6 +378,7 @@ private:
     int shown_ = 0, rounds_ = 0;
     const std::vector<View>& views_;
     std::vector<PhotoPlace>& places_;
+    const std::vector<PhotoPlace> start_;
     std::vector<glm::vec3> points_, normals_;
     std::vector<std::vector<Sight>> sights_;      // of each photo
     std::vector<std::array<double, 6>> change_;   // of each place so far: turn, shift
@@ -357,7 +396,8 @@ glm::ivec2 PhotoPlace::Grid() const {
 
 void PhotoPlace::Corners(const glm::vec2& at, int* index, float* part) const {
     const glm::ivec2 grid = Grid();
-    const glm::vec2 on = glm::clamp((at + 0.5f) * glm::vec2(grid - 1) / glm::vec2(width, height), glm::vec2(0), glm::vec2(grid - 1));
+    glm::vec2 on = (at + 0.5f) * glm::vec2(grid - 1) / glm::vec2(width, height);
+    for (int k = 0; k < 2; ++k) on[k] = on[k] > 0 ? std::min(on[k], grid[k] - 1.0f) : 0;  // 0 also for not a number
     const int x = std::min((int)on.x, grid.x - 2), y = std::min((int)on.y, grid.y - 2);
     const float fx = on.x - x, fy = on.y - y;
     for (int k = 0; k < 4; ++k) {

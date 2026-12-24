@@ -95,7 +95,7 @@ Mesh Weld(const std::vector<glm::vec3>& corners, const std::vector<glm::vec3>& n
     return mesh;
 }
 
-Mesh Simplify(const Mesh& mesh, float factor) {
+Mesh Simplify(const Mesh& mesh, float factor, float longest) {
     std::vector<glm::dvec3> at(mesh.vertices.begin(), mesh.vertices.end());
     std::vector<glm::uvec3> triangles = mesh.triangles;
     std::vector<std::vector<uint32_t>> around(at.size());  // triangles of each vertex
@@ -179,6 +179,9 @@ Mesh Simplify(const Mesh& mesh, float factor) {
         double cost;
         const glm::dvec3 p = target(c.a, c.b, cost);
         bool flips = false;
+        for (const std::vector<uint32_t>* list : {&near_a, &near_b})
+            for (uint32_t v : *list) flips = flips || (v != c.a && v != c.b && glm::distance(at[v], p) > longest);
+        if (flips) continue;
         for (uint32_t v : {c.a, c.b})
             for (uint32_t i : around[v]) {
                 const glm::uvec3 t = triangles[i];

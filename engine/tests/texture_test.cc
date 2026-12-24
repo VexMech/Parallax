@@ -79,6 +79,18 @@ static Photo Take(const View& view, int shrink, float light = 1) {
     return photo;
 }
 
+// Mean over (2 r + 1)^2 pixels.
+static Photo Blurred(const Photo& photo, int r) {
+    Photo out = photo;
+    for (int y = 0; y < photo.height; ++y) for (int x = 0; x < photo.width; ++x) for (int k = 0; k < 3; ++k) {
+        int sum = 0;
+        for (int dy = -r; dy <= r; ++dy) for (int dx = -r; dx <= r; ++dx)
+            sum += photo.rgb[(size_t)(glm::clamp(y + dy, 0, photo.height - 1) * photo.width + glm::clamp(x + dx, 0, photo.width - 1)) * 3 + k];
+        out.rgb[(size_t)(y * photo.width + x) * 3 + k] = (uint8_t)(sum / ((2 * r + 1) * (2 * r + 1)));
+    }
+    return out;
+}
+
 static const TextureProgress kQuiet = [](TextureStep, int, int) {};
 
 static glm::vec4 Texel(const TexturedMesh& mesh, size_t t) {  // in the middle of a triangle
@@ -143,16 +155,19 @@ static void TestColours() {
         if (OnBack(p)) {
             unseen += out.view[t] < 0;
             wrong += out.view[t] >= 0;
+            wrong += colour.r < 150 || colour.g > 60;  // like the plate, the nearest thing with a colour
         } else if (!OnPlate(p)) {
             ++wall;
             wall_unseen += out.view[t] < 0;
             wrong += colour.r > 150;  // the plate's red on the wall
+            wrong += colour.g < 50;   // the wall has no such colour, also where no photo shows it
         } else {
             wrong += colour.r < 120;
         }
         CHECK(Texel(out, t).a == 255);
     }
     CHECK(unseen == 450);
+    CHECK(out.views_used > 3 && out.views_used <= (int)views.size());
     CHECK(wrong < 20);  // of 8400; photo and mesh don't end at the same pixel
     CHECK(wall_unseen < wall / 10);
 
@@ -182,6 +197,82 @@ static void TestExposure() {
     for (int v = 0; v < (int)views.size(); ++v) views[v].gain = glm::vec3(1 / light(v));
     CHECK(MakeTextures(scene, views, settings, load, kQuiet, out));
     CHECK(Error(out) < 4);
+}
+
+// Darker towards the corners: that no single factor per photo evens out.
+static void TestSeams() {
+    printf("seams\n");
+    const Mesh scene = Scene();
+    const std::vector<View> views = Cameras();
+    const LoadPhoto load = [&](int v, int shrink, Photo& photo) {
+        photo = Take(views[v], shrink);
+        for (int y = 0; y < photo.height; ++y) for (int x = 0; x < photo.width; ++x) {
+            const float dx = 2.0f * x / photo.width - 1, dy = 2.0f * y / photo.height - 1, light = 1 - 0.2f * (dx * dx + dy * dy);
+            for (int k = 0; k < 3; ++k) photo.rgb[(size_t)(y * photo.width + x) * 3 + k] = (uint8_t)(photo.rgb[(size_t)(y * photo.width + x) * 3 + k] * light);
+        }
+        return true;
+    };
+    TextureSettings settings;
+    settings.page_size = 1024;
+    TexturedMesh out;
+    CHECK(MakeTextures(scene, views, settings, load, kQuiet, out));
+    std::map<std::pair<uint32_t, uint32_t>, size_t> edges;
+    double step[2] = {}, count[2] = {};  // of the error across an edge: within a photo, between two
+    for (size_t t = 0; t < out.triangles.size(); ++t) for (int k = 0; k < 3; ++k) {
+        const uint32_t a = out.triangles[t][k], b = out.triangles[t][(k + 1) % 3];
+        const auto other = edges.find({b, a});
+        edges[{a, b}] = t;
+        if (other == edges.end() || out.view[t] < 0 || out.view[other->second] < 0) continue;
+        const auto off = [&](size_t i) { return Texel(out, i).g / Paint(Middle(out, i), OnPlate(Middle(out, i))).g; };
+        const int seam = out.view[t] != out.view[other->second];
+        step[seam] += std::fabs(off(t) - off(other->second));
+        ++count[seam];
+    }
+    printf("  brightness changes by %.1f %% at %.0f seams, %.1f %% elsewhere\n", 100 * step[1] / count[1], count[1], 100 * step[0] / count[0]);
+    CHECK(count[1] > 50);
+    CHECK(step[1] / count[1] < 1.3 * step[0] / count[0] + 0.002);
+}
+
+static void TestSharpness() {
+    printf("blurred photos\n");
+    const Mesh scene = Scene();
+    std::vector<View> views = Cameras();
+    const auto blurred = [](int v) { return v % 2 == 1; };
+    for (int v = 0; v < (int)views.size(); ++v) views[v].sharpness = blurred(v) ? 40.0f : 100.0f;
+    TextureSettings settings;
+    settings.page_size = 1024;
+    TexturedMesh out;
+    CHECK(MakeTextures(scene, views, settings, [&](int v, int shrink, Photo& photo) {
+        photo = blurred(v) ? Blurred(Take(views[v], shrink), 8 / shrink) : Take(views[v], shrink);
+        return true;
+    }, kQuiet, out));
+    size_t bad = 0, all = 0;
+    for (int v : out.view) if (v >= 0) bad += blurred(v), ++all;
+    printf("  %.1f %% of the triangles have a blurred photo\n", 100.0 * bad / all);
+    CHECK(bad < all / 20);
+}
+
+// A thing in front of a large triangle, which none of its corners and not its middle shows.
+static void TestLargeTriangles() {
+    printf("large triangles\n");
+    std::vector<glm::vec3> corners;
+    Grid(corners, {-0.8f, -0.6f}, {0.8f, 0.6f}, kWall, 1, 1);
+    Grid(corners, {-0.035f, -0.035f}, {0.035f, 0.035f}, 0.8f, 2, 2);
+    std::vector<View> views(2, Cameras()[4]);
+    views[0].camera_to_world = views[1].camera_to_world = glm::mat4(1.0f);
+    views[1].camera_to_world[3].x = 0.75f;  // from here it isn't in front
+    views[1].camera.cx += 180;
+    TextureSettings settings;
+    settings.align = false;
+    TexturedMesh out;
+    CHECK(MakeTextures(Weld(corners), views, settings, [&](int v, int shrink, Photo& photo) { photo = Take(views[v], shrink); return true; }, kQuiet, out));
+    int wall = 0;
+    for (size_t t = 0; t < out.triangles.size(); ++t) {
+        if (Middle(out, t).z < 1.5f) continue;
+        CHECK(out.view[t] == 1);
+        ++wall;
+    }
+    CHECK(wall == 2);
 }
 
 static void TestPlaces() {
@@ -215,6 +306,45 @@ static void TestPlaces() {
     AlignPhotos(scene, views, load, [](int) {}, places);
     printf("  photos disagree by %.2f pixels, %.2f before\n", apart(places), apart(before));
     CHECK(apart(places) < 0.4 * apart(before));
+    for (size_t v = 0; v < places.size(); ++v)  // never far from where the phone was
+        CHECK(glm::distance(glm::vec3(glm::inverse(places[v].to_camera)[3]), glm::vec3(views[v].camera_to_world[3])) < 0.0501f);
+}
+
+// Tiles that all look the same: the photos agree at many wrong places too.
+static void TestPattern() {
+    printf("regular pattern\n");
+    const Mesh scene = Scene();
+    const std::vector<View> views = Cameras();
+    const auto tiles = [](const View& view, int shrink) {
+        Photo photo = Take(view, shrink);
+        const glm::vec3 from(view.camera_to_world[3]);
+        for (int y = 0; y < photo.height; ++y) for (int x = 0; x < photo.width; ++x) {
+            const glm::vec2 at = (glm::vec2(x, y) + 0.5f) * (float)shrink - 0.5f;
+            const glm::vec3 ray = glm::mat3(view.camera_to_world) * glm::vec3((at.x - view.camera.cx) / view.camera.fx, (at.y - view.camera.cy) / view.camera.fy, 1);
+            const glm::vec3 p = from + ray * ((kWall - from.z) / ray.z);
+            const uint8_t value = (int)(std::floor(p.x / 0.03f) + std::floor(p.y / 0.03f)) & 1 ? 200 : 60;
+            for (int k = 0; k < 3; ++k) photo.rgb[(size_t)(y * photo.width + x) * 3 + k] = value;
+        }
+        return photo;
+    };
+    std::vector<PhotoPlace> places;
+    AlignPhotos(scene, views, [&](int v, int shrink, Photo& photo) { photo = tiles(views[v], shrink); return true; }, [](int) {}, places);
+    float worst = 0, off = 0;
+    for (size_t v = 0; v < places.size(); ++v) {
+        worst = std::max(worst, glm::distance(glm::vec3(glm::inverse(places[v].to_camera)[3]), glm::vec3(views[v].camera_to_world[3])));
+        const glm::vec4 middle = views[v].camera_to_world * glm::vec4(0, 0, 2, 1);
+        off = std::max(off, glm::distance(places[v].At(glm::vec3(places[v].to_camera * middle)), glm::vec2(views[v].camera.cx, views[v].camera.cy)));
+    }
+    printf("  moved by at most %.0f mm, %.1f pixels\n", 1000 * worst, off);
+    CHECK(worst < 0.0501f);
+
+    // photos that only fit if one place was wrong by 9 cm: the phone is never that wrong, so the photo stays where it was
+    std::vector<View> moved = views;
+    moved[4].camera_to_world[3].x += 0.09f;
+    AlignPhotos(scene, moved, [&](int v, int shrink, Photo& photo) { photo = Take(views[v], shrink); return true; }, [](int) {}, places);
+    const float off_by = glm::distance(glm::vec3(glm::inverse(places[4].to_camera)[3]), glm::vec3(moved[4].camera_to_world[3]));
+    printf("  one photo from 90 mm beside its place: moved by %.0f mm\n", 1000 * off_by);
+    CHECK(off_by < 0.0501f);
 }
 
 static void TestBrokenPhotos() {
@@ -248,10 +378,78 @@ static void TestBrokenPhotos() {
 
     // no photo at all
     CHECK(MakeTextures(scene, views, settings, [](int, int, Photo&) { return false; }, kQuiet, out));
-    CHECK(Sound(out, scene.triangles.size()));
+    CHECK(Sound(out, scene.triangles.size()) && out.views_used == 0);
     CHECK(MakeTextures(scene, {}, settings, [](int, int, Photo&) { return false; }, kQuiet, out));
     CHECK(Sound(out, scene.triangles.size()) && Texel(out, 0).a == 255);
     CHECK(!MakeTextures(Mesh(), views, settings, [](int, int, Photo&) { return false; }, kQuiet, out));
+}
+
+// Closing a surface (Poisson) makes such triangles. Pixels beside them once got a place in the photo beyond any int.
+static void TestNeedles() {
+    printf("triangles thin as needles\n");
+    std::mt19937 random(5);
+    std::uniform_real_distribution<float> one(0, 1);
+    std::vector<glm::vec3> corners;
+    for (int i = 0; i < 20000; ++i) {
+        const glm::vec3 a(one(random) * 2.4f - 1.2f, one(random) * 1.4f - 0.7f, kWall);
+        const float angle = one(random) * 6.283f, thin = std::pow(10.0f, -7 + 4 * one(random));
+        const glm::vec3 along = (0.01f + 0.05f * one(random)) * glm::vec3(std::cos(angle), std::sin(angle), one(random) - 0.5f);
+        const glm::vec3 b = a + along, c = a + along * one(random) + thin * glm::vec3(-std::sin(angle), std::cos(angle), 0);
+        corners.insert(corners.end(), {a, c, b});
+    }
+    const Mesh needles = Weld(corners);
+    const std::vector<View> views = Cameras();
+    TextureSettings settings;
+    settings.page_size = 1024;
+    TexturedMesh out;
+    CHECK(MakeTextures(needles, views, settings, [&](int v, int shrink, Photo& photo) { photo = Take(views[v], shrink); return true; }, kQuiet, out));
+    CHECK(Sound(out, needles.triangles.size()));
+}
+
+// Noise gives thousands of pieces of one triangle, more than there is room for.
+static void TestSpecks() {
+    printf("many tiny pieces\n");
+    std::vector<glm::vec3> corners;
+    Grid(corners, {-1.5f, -1}, {1.5f, 1}, kWall, 75, 50);
+    std::mt19937 random(7);
+    std::uniform_real_distribution<float> one(0, 1);
+    for (int i = 0; i < 30000; ++i) {  // most behind the wall, half of them facing the cameras
+        glm::vec3 a(one(random) * 3 - 1.5f, one(random) * 2 - 1, kWall + 0.1f + one(random));
+        if (i < 3000) a.z = kWall - 0.1f;  // in front: the cameras see some of them
+        corners.insert(corners.end(), {a, a + glm::vec3(0, 0.01f, 0), a + glm::vec3(i % 2 ? 0.01f : -0.01f, 0, 0)});
+    }
+    const Mesh scene = Weld(corners);
+    const std::vector<View> views = Cameras();
+    TextureSettings settings;
+    settings.page_size = 512;  // room for 4096 pieces at 64 pixels
+    settings.max_pages = 1;
+    const LoadPhoto load = [&](int v, int shrink, Photo& photo) { photo = Take(views[v], shrink); return true; };
+    TexturedMesh out;
+    CHECK(MakeTextures(scene, views, settings, load, kQuiet, out));
+    CHECK(out.pages.size() == 1 && out.simplified == 1 && Sound(out, scene.triangles.size()));
+    float error = 0;
+    int wall = 0;
+    for (size_t t = 0; t < out.triangles.size(); ++t) {
+        const glm::vec3 p = Middle(out, t);
+        if (std::fabs(p.z - kWall) > 0.05f || out.view[t] < 0 || std::max(std::fabs(p.x), std::fabs(p.y)) < 0.8f) continue;  // no plate in front
+        error += std::fabs(Texel(out, t).g - Paint(p, false).g);
+        ++wall;
+    }
+    printf("  %d pieces, one pixel is %.0f mm, error %.1f\n", out.charts, out.texel * 1000, error / wall);
+    CHECK(out.charts > 30000 && out.texel < 0.012f && error / wall < 8);
+    settings.hide_unseen = true;
+    CHECK(MakeTextures(scene, views, settings, load, kQuiet, out));
+    int specks = 0;
+    for (size_t t = 0; t < out.triangles.size(); ++t) {
+        CHECK(Texel(out, t).a == (out.view[t] < 0 ? 0 : 255));
+        specks += out.view[t] >= 0 && Middle(out, t).z < kWall - 0.05f;
+    }
+    CHECK(specks > 100);
+    // so little room that the mesh has to become simpler, but never none at all
+    settings.page_size = 32;
+    CHECK(MakeTextures(scene, views, settings, load, kQuiet, out));
+    printf("  hardly any room: simplified %.0f, one pixel is %.0f mm\n", out.simplified, out.texel * 1000);
+    CHECK(Sound(out, out.triangles.size()));
 }
 
 static void TestFewPages() {
@@ -375,8 +573,9 @@ static void TestFile() {
 }
 
 int main(int argc, char** argv) {
-    const std::pair<const char*, void (*)()> tests[] = {{"colours", TestColours}, {"exposure", TestExposure}, {"places", TestPlaces},
-        {"broken", TestBrokenPhotos}, {"few", TestFewPages}, {"pack", TestPack}, {"simplify", TestSimplify}, {"file", TestFile}};
+    const std::pair<const char*, void (*)()> tests[] = {{"colours", TestColours}, {"exposure", TestExposure}, {"seams", TestSeams}, {"sharp", TestSharpness},
+        {"large", TestLargeTriangles}, {"places", TestPlaces}, {"pattern", TestPattern}, {"broken", TestBrokenPhotos}, {"needles", TestNeedles}, {"specks", TestSpecks},
+        {"few", TestFewPages}, {"pack", TestPack}, {"simplify", TestSimplify}, {"file", TestFile}};
     for (const auto& test : tests) if (argc < 2 || !std::strcmp(argv[1], test.first)) test.second();
     printf(failures ? "%d checks FAILED\n" : "all tests passed\n", failures);
     return failures ? 1 : 0;

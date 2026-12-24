@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <map>
 #include <numeric>
 #include <random>
 
@@ -22,6 +23,8 @@ const float kFarDepth = 1.5f;         // m; at this distance a photo counts half
 const float kOwnDepth = 0.015f;       // m; the mesh may be this much in front of itself, as it is drawn in pixels
 const float kInFront = 0.05f;         // m; something this much nearer, right beside a triangle, may cover it in the photo
 const int kBeside = 8;                // pixels of the depth image
+const float kLarge = 0.1f;            // m; in triangles with longer edges more places are looked at, this far apart / 2
+const float kPartHidden = 0.1f;       // how much a photo counts that doesn't show all of a triangle
 const int kBlurNeighbours = 3;        // photos before and after, whose sharpness is compared
 const float kAgree = 25;              // a photo whose colour differs this much from the others' counts half
 const float kSeamCost = 0.03f;        // m; a seam of 1 m is as bad as this many m2 with a useless photo
@@ -36,6 +39,12 @@ const float kFadeEdge = 0.06f;        // m; triangles with longer edges don't fa
 const int kCell = 4;                  // pixels; pieces are placed in steps of this
 const int kPad = 2;                   // pixels around each piece
 const float kUnseenTexel = 0.008f;    // m; places without a photo need no detail
+const float kUnseenCoarser = 4;       // ... and at least this many times larger pixels
+const int kFlatStep = 8;              // pieces of a few pixels share a colour, if theirs differ less than this
+const float kCoarse = 0.005f;         // m; if texture pixels get larger, a simpler mesh is tried ...
+const float kWasted = 1.5f;           // ... unless they are less than this many times larger than the surface needs
+const float kSimpler = 3;             // each time this many times fewer vertices
+const int kSimplerTimes = 4;
 
 const int kNone = -1;
 
@@ -57,9 +66,13 @@ glm::vec3 Pixel(const Photo& photo, int x, int y) {
     return glm::vec3(p[0], p[1], p[2]);
 }
 
-// The colour between pixels; pixel i has its centre at i.
+uint8_t ToByte(float value) { return (uint8_t)ToInt(value + 0.5f, 0, 255); }
+
+// The colour between pixels; pixel i has its centre at i. Outside: that of the edge.
 glm::vec3 Sample(const Photo& photo, float x, float y) {
-    const int x0 = (int)std::floor(x), y0 = (int)std::floor(y);
+    x = x > 0 ? std::min(x, photo.width - 1.0f) : 0;  // 0 also for not a number
+    y = y > 0 ? std::min(y, photo.height - 1.0f) : 0;
+    const int x0 = (int)x, y0 = (int)y;
     const float fx = x - x0, fy = y - y0;
     return (Pixel(photo, x0, y0) * (1 - fx) + Pixel(photo, x0 + 1, y0) * fx) * (1 - fy) +
            (Pixel(photo, x0, y0 + 1) * (1 - fx) + Pixel(photo, x0 + 1, y0 + 1) * fx) * fy;
@@ -75,8 +88,8 @@ void Draw(const glm::vec2* p, float margin, int width, int height, const F& f) {
     // how much a weight changes per pixel, so how far outside an edge it may go
     const float slack[3] = {margin * glm::length(p[2] - p[1]) / std::fabs(area), margin * glm::length(c) / std::fabs(area),
                             margin * glm::length(b) / std::fabs(area)};
-    const int x0 = std::max(0, (int)std::ceil(low.x - 0.5f)), x1 = std::min(width - 1, (int)std::floor(high.x - 0.5f));
-    const int y0 = std::max(0, (int)std::ceil(low.y - 0.5f)), y1 = std::min(height - 1, (int)std::floor(high.y - 0.5f));
+    const int x0 = ToInt(std::ceil(low.x - 0.5f), 0, width), x1 = ToInt(std::floor(high.x - 0.5f), -1, width - 1);
+    const int y0 = ToInt(std::ceil(low.y - 0.5f), 0, height), y1 = ToInt(std::floor(high.y - 0.5f), -1, height - 1);
     for (int y = y0; y <= y1; ++y) for (int x = x0; x <= x1; ++x) {
         const glm::vec2 d(x + 0.5f - p[0].x, y + 0.5f - p[0].y);
         glm::vec3 w(0, (d.x * c.y - d.y * c.x) / area, (b.x * d.y - b.y * d.x) / area);
@@ -104,19 +117,14 @@ std::vector<float> NearestAround(const std::vector<float>& depth, int width, int
 
 class Texturer {
 public:
-    Texturer(const Mesh& mesh, const std::vector<View>& views, const TextureSettings& settings, const LoadPhoto& load,
-             const TextureProgress& progress, TexturedMesh& out)
+    Texturer(const Mesh& mesh, const std::vector<View>& views, const std::vector<PhotoPlace>& places, const TextureSettings& settings,
+             const LoadPhoto& load, const TextureProgress& progress, TexturedMesh& out)
         : mesh_(mesh), views_(views), settings_(settings), load_(load), progress_(progress), out_(out),
-          count_(mesh.triangles.size()) {}
+          count_(mesh.triangles.size()), places_(places) {}
 
-    bool Run() {
-        if (count_ == 0) return false;
+    // Up to the places on the pages. False: they don't fit.
+    bool Plan() {
         FindEdges();
-        if (settings_.align) {
-            AlignPhotos(mesh_, views_, load_, [&](int done) { progress_(TextureStep::kAlign, done, (int)views_.size()); }, places_);
-        } else {
-            for (const View& view : views_) places_.emplace_back(view);
-        }
         Look();
         progress_(TextureStep::kPlan, 0, 0);
         EvenOutPhotos();
@@ -124,12 +132,27 @@ public:
         Choose();
         MakeCharts();
         EvenOutSeams();
-        if (!Arrange()) return false;
-        Paint();
         ColourUnseen();
-        for (TexturePage& page : out_.pages) Finish(page);
+        return Arrange();
+    }
+
+    // The pixels are large, and that comes from the many pieces: they need more room than their surface.
+    bool Wasteful() const {
+        double seen = 0;
+        for (size_t t = 0; t < count_; ++t) if (label_[t] != kNone) seen += area_[t];
+        return texel_ > kCoarse && texel_ > kWasted * std::sqrt(seen / Room());
+    }
+
+    void Finish() {
+        out_.pages.resize(pages_);
+        for (TexturePage& page : out_.pages) {
+            page.size = settings_.page_size;
+            page.rgba.assign((size_t)page.size * page.size * 4, 0);
+        }
+        Paint();
+        PaintUnseen();
+        for (TexturePage& page : out_.pages) FillGaps(page);
         Output();
-        return true;
     }
 
 private:
@@ -140,6 +163,14 @@ private:
         float density = 0;        // positions per metre
         float scale = 1;          // texture pixels per position
         std::vector<uint32_t> triangles;
+        int flat = kNone;         // all of it has this one of flats_
+        Place place;
+    };
+    // One cell of one colour.
+    struct Flat {
+        glm::vec3 colour{0};
+        int count = 0;
+        bool hidden = false;      // transparent
         Place place;
     };
     // A vertex in a chart; vertices at a seam have several.
@@ -170,13 +201,17 @@ private:
     void Paint();
     void PaintTriangle(uint32_t t, int view, const std::vector<glm::vec3>& seen, const Photo& photo);
     void ColourUnseen();
-    void Finish(TexturePage& page) const;
+    void PaintUnseen();
+    void FillGaps(TexturePage& page) const;
     void Output();
 
     glm::vec2 OnPage(uint32_t node) const {
         const Chart& chart = charts_[nodes_[node].chart];
+        if (chart.flat != kNone) return (float)kCell * (glm::vec2(flats_[chart.flat].place.x, flats_[chart.flat].place.y) + 0.5f);
         return (nodes_[node].position - chart.low) * chart.scale + (float)kPad + 0.5f + (float)kCell * glm::vec2(chart.place.x, chart.place.y);
     }
+    int PageOf(const Chart& chart) const { return chart.flat != kNone ? flats_[chart.flat].place.page : chart.place.page; }
+    double Room() const { return 0.8 * settings_.page_size * settings_.page_size * settings_.max_pages; }
 
     const Mesh& mesh_;
     const std::vector<View>& views_;
@@ -185,7 +220,7 @@ private:
     const TextureProgress& progress_;
     TexturedMesh& out_;
     const size_t count_;                   // triangles
-    std::vector<PhotoPlace> places_;       // of the views
+    const std::vector<PhotoPlace>& places_;  // of the views
     std::vector<float> area_;              // of each triangle (m2)
     std::vector<Edge> edges_;              // between exactly two triangles
     std::vector<int> beside_;              // three per triangle: the edges to its neighbours, or kNone
@@ -195,11 +230,14 @@ private:
     std::vector<glm::vec3> gain_;          // views
     std::vector<int> label_;               // view of each triangle
     std::vector<Chart> charts_;
+    std::vector<Flat> flats_;
     std::vector<Node> nodes_;
+    std::vector<glm::vec3> colour_;        // of the vertices, also where no photo shows them
     std::vector<uint32_t> node_;           // three per triangle
     std::vector<uint32_t> node_start_, node_list_;          // the nodes of each vertex
     std::vector<uint32_t> triangle_start_, triangle_list_;  // the triangles of each vertex
     float texel_ = 0;
+    int pages_ = 0;
 };
 
 void Texturer::FindEdges() {
@@ -273,8 +311,8 @@ void Texturer::Look() {
         const std::vector<float> depth = DrawDepth(mesh_, to_camera, small, width, height);
         const std::vector<float> nearest = NearestAround(depth, width, height, kBeside);
         const auto at = [&](const std::vector<float>& image, const glm::vec3& p) {
-            const int x = (int)std::lround(small.fx * p.x / p.z + small.cx), y = (int)std::lround(small.fy * p.y / p.z + small.cy);
-            return image[(size_t)glm::clamp(y, 0, height - 1) * width + glm::clamp(x, 0, width - 1)];
+            const int x = ToInt(std::round(small.fx * p.x / p.z + small.cx), 0, width - 1), y = ToInt(std::round(small.fy * p.y / p.z + small.cy), 0, height - 1);
+            return image[(size_t)y * width + x];
         };
         const glm::vec2 look((float)photo.width / view.width, (float)photo.height / view.height);
 
@@ -286,21 +324,30 @@ void Texturer::Look() {
             if (!(cosine > kSteepest)) continue;
             bool good = true;
             const float slope = std::sqrt(1 - cosine * cosine) / cosine;
+            const auto hidden = [&](const glm::vec3& q) {
+                const float d = at(depth, q);
+                return d > 0 && d < q.z - kOwnDepth - std::min(0.05f, 2 * q.z / small.fx * slope);
+            };
             for (int k = 0; k < 4 && good; ++k) {
                 good = p[k].z > kNearest;
                 if (!good) break;
                 const glm::vec2 in = place.At(p[k]);
-                const float own = kOwnDepth + std::min(0.05f, 2 * p[k].z / small.fx * slope);
-                const float d = at(depth, p[k]);
-                good = in.x >= 2 && in.y >= 2 && in.x <= view.width - 3 && in.y <= view.height - 3 && !(d > 0 && d < p[k].z - own);
+                good = in.x >= 2 && in.y >= 2 && in.x <= view.width - 3 && in.y <= view.height - 3 && !hidden(p[k]);
             }
             if (!good) continue;
+            float whole = 1;  // something may cover a large triangle between those points
+            const float longest = std::max({glm::distance(p[0], p[1]), glm::distance(p[1], p[2]), glm::distance(p[2], p[0])});
+            if (longest > kLarge) {
+                const int n = ToInt(std::ceil(2 * longest / kLarge), 2, 40);
+                for (int a = 0; a <= n && whole == 1; ++a) for (int b = 0; a + b <= n && whole == 1; ++b)
+                    if (hidden((p[0] * (float)a + p[1] * (float)b + p[2] * (float)(n - a - b)) / (float)n)) whole = kPartHidden;
+            }
             const float beside = at(nearest, p[3]);
             const float clear = beside > 0 && beside < p[3].z - kInFront - 2 * kBeside * p[3].z / small.fx * slope ? 0.25f : 1.0f;
             const float far = p[3].z / kFarDepth;
             Choice choice;
             choice.view = (uint16_t)v;
-            choice.quality = cosine * cosine / (1 + far * far) * sharp[v] * sharp[v] * clear;
+            choice.quality = cosine * cosine / (1 + far * far) * sharp[v] * sharp[v] * clear * whole;
             Choice* list = First(t);
             Choice* to = list + used_[t];
             if (used_[t] == kChoices) {
@@ -315,7 +362,7 @@ void Texturer::Look() {
                 const glm::vec2 on = (place.At(q) + 0.5f) * look - 0.5f;
                 colour += Sample(photo, on.x, on.y) * 0.25f;
             }
-            for (int k = 0; k < 3; ++k) choice.colour[k] = (uint8_t)(colour[k] + 0.5f);
+            for (int k = 0; k < 3; ++k) choice.colour[k] = ToByte(colour[k]);
             *to = choice;
         }
     }
@@ -630,20 +677,22 @@ void Texturer::EvenOutSeams() {
         if (done) break;
         for (size_t i = 0; i < n; ++i) p[i] = z[i] + beta * p[i];
     }
-    for (size_t i = 0; i < n; ++i) nodes_[i].correction = glm::clamp(x[i], -80.0f, 80.0f);
+    for (size_t i = 0; i < n; ++i) for (int c = 0; c < 3; ++c) nodes_[i].correction[c] = std::isfinite(x[i][c]) ? glm::clamp(x[i][c], -80.0f, 80.0f) : 0;
 }
 
-// Places the pieces on the pages, as large as they fit.
+// Places the pieces on the pages, as large as they fit. There can be tens of thousands of specks: those that would be only
+// a few pixels large share cells of one colour, and what is hidden needs only one cell.
 bool Texturer::Arrange() {
     const int side = settings_.page_size / kCell;
-    const double room = 0.8 * settings_.page_size * settings_.page_size * settings_.max_pages;
-    std::vector<Shape> shapes(charts_.size());
+    const double room = Room();
+    std::vector<Shape> shapes;
+    std::vector<size_t> owner;  // of the shape: a chart, or charts_.size() + a flat
     std::vector<Place> places;
-    std::vector<uint8_t> pixels;
-    const auto shape = [&](Chart& chart, Shape& out) {
-        const glm::ivec2 size = glm::ivec2(glm::ceil((chart.high - chart.low) * chart.scale)) + 1 + 2 * kPad;
-        out.width = (size.x + kCell - 1) / kCell;
-        out.height = (size.y + kCell - 1) / kCell;
+    std::map<std::array<int, 3>, int> flats;
+    const auto shape = [&](const Chart& chart, Shape& out) {
+        const glm::vec2 size = (chart.high - chart.low) * chart.scale;
+        out.width = (ToInt(std::ceil(size.x), 0, settings_.page_size) + 1 + 2 * kPad + kCell - 1) / kCell;
+        out.height = (ToInt(std::ceil(size.y), 0, settings_.page_size) + 1 + 2 * kPad + kCell - 1) / kCell;
         out.used.assign((size_t)out.width * out.height, 0);
         const int width = out.width * kCell, height = out.height * kCell;
         size_t cells = 0;
@@ -658,36 +707,58 @@ bool Texturer::Arrange() {
             Draw(p, kPad, width, height, [&](int x, int y, const glm::vec3&) { use(x, y); });
             for (const glm::vec2& corner : p)  // so that slivers have a place too
                 for (int y = -kPad; y <= kPad; ++y) for (int x = -kPad; x <= kPad; ++x)
-                    use(glm::clamp((int)corner.x + x, 0, width - 1), glm::clamp((int)corner.y + y, 0, height - 1));
+                    use(glm::clamp(ToInt(corner.x, 0, width - 1) + x, 0, width - 1), glm::clamp(ToInt(corner.y, 0, height - 1) + y, 0, height - 1));
         }
         return cells;
     };
     texel_ = settings_.finest;
     for (int attempt = 0; attempt < 200; ++attempt) {
         double needed = 0;
+        size_t count = 0;
+        owner.clear();
+        flats.clear();
+        flats_.clear();
+        const auto next_shape = [&](size_t of) -> Shape& {
+            owner.push_back(of);
+            if (shapes.size() < ++count) shapes.emplace_back();
+            return shapes[count - 1];
+        };
         for (size_t i = 0; i < charts_.size(); ++i) {
             Chart& chart = charts_[i];
-            chart.scale = chart.view == kNone ? 1 / std::max(kUnseenTexel, texel_) : std::min(1.0f, 1 / (texel_ * std::max(chart.density, 1e-6f)));
+            chart.flat = kNone;
+            chart.scale = chart.view == kNone ? 1 / std::max(kUnseenTexel, kUnseenCoarser * texel_) : std::min(1.0f, 1 / (texel_ * std::max(chart.density, 1e-6f)));
             // a piece never gets wider than a page
             const glm::vec2 size = chart.high - chart.low;
             chart.scale = std::min(chart.scale, (settings_.page_size - 2 * kPad - 2 * kCell) / std::max({size.x, size.y, 1e-6f}));
-            needed += (double)shape(chart, shapes[i]) * kCell * kCell;
+            const bool hide = settings_.hide_unseen && chart.view == kNone;
+            if (hide || std::max(size.x, size.y) * chart.scale <= 2 * kCell - 1 - 2 * kPad) {
+                glm::vec3 mean(0);
+                for (uint32_t t : chart.triangles) for (int k = 0; k < 3; ++k) mean += colour_[mesh_.triangles[t][k]] / (3.0f * chart.triangles.size());
+                const std::array<int, 3> like = {ToByte(mean.x) / kFlatStep, ToByte(mean.y) / kFlatStep, ToByte(mean.z) / kFlatStep};
+                const auto found = flats.emplace(hide ? std::array<int, 3>{-1, -1, -1} : like, (int)flats_.size());
+                if (found.second) flats_.emplace_back();
+                chart.flat = found.first->second;
+                flats_[chart.flat].hidden = hide;
+                flats_[chart.flat].colour += mean;
+                ++flats_[chart.flat].count;
+            } else {
+                needed += (double)shape(chart, next_shape(i)) * kCell * kCell;
+            }
         }
+        for (size_t i = 0; i < flats_.size(); ++i) next_shape(charts_.size() + i) = {1, 1, {1}};
+        needed += (double)flats_.size() * kCell * kCell;
+        shapes.resize(count);
         if (needed > room) {
             texel_ *= std::max(1.02f, (float)std::sqrt(needed / room));
             continue;
         }
         if (Pack(shapes, side, settings_.max_pages, places)) {
-            int pages = 0;
-            for (size_t i = 0; i < charts_.size(); ++i) {
-                charts_[i].place = places[i];
-                pages = std::max(pages, places[i].page + 1);
+            pages_ = 0;
+            for (size_t i = 0; i < places.size(); ++i) {
+                (owner[i] < charts_.size() ? charts_[owner[i]].place : flats_[owner[i] - charts_.size()].place) = places[i];
+                pages_ = std::max(pages_, places[i].page + 1);
             }
-            out_.pages.resize(pages);
-            for (TexturePage& page : out_.pages) {
-                page.size = settings_.page_size;
-                page.rgba.assign((size_t)page.size * page.size * 4, 0);
-            }
+            for (Flat& flat : flats_) flat.colour /= (float)flat.count;
             return true;
         }
         texel_ *= 1.02f;
@@ -700,6 +771,7 @@ bool Texturer::Arrange() {
 void Texturer::PaintTriangle(uint32_t t, int view, const std::vector<glm::vec3>& seen, const Photo& photo) {
     const glm::uvec3 v = mesh_.triangles[t];
     const int chart = nodes_[node_[t * 3]].chart;
+    if (charts_[chart].flat != kNone) return;
     const PhotoPlace& from = places_[view];
 
     // the photos that share this triangle, and how much of each corner they get
@@ -753,12 +825,14 @@ void Texturer::PaintTriangle(uint32_t t, int view, const std::vector<glm::vec3>&
     glm::vec2 p[3];
     for (int k = 0; k < 3; ++k) p[k] = OnPage(node_[t * 3 + k]);
     TexturePage& page = out_.pages[charts_[chart].place.page];
-    const int samples = glm::clamp((int)std::ceil(1 / charts_[chart].scale - 0.01f), 1, 8);
+    const int samples = ToInt(std::ceil(1 / charts_[chart].scale - 0.01f), 1, 8);
     const glm::vec3 a = seen[v.x], b = seen[v.y], c = seen[v.z];
-    // the way in the photo from one texture pixel to the next, for the mean over its area
+    // Beside a triangle thin as a needle the weights get huge, and the place far away: then the nearest one in it.
     const auto project = [&](const glm::vec3& w) {
-        return from.At(a * w.x + b * w.y + c * w.z);
+        const glm::vec3 in = glm::clamp(w, 0.0f, 1.0f), on = std::max({-w.x, -w.y, -w.z}) < 1 ? w : in / (in.x + in.y + in.z);
+        return from.At(a * on.x + b * on.y + c * on.z);
     };
+    // the way in the photo from one texture pixel to the next, for the mean over its area
     const glm::vec2 e1 = p[1] - p[0], e2 = p[2] - p[0];
     const float area = e1.x * e2.y - e1.y * e2.x;
     const glm::vec3 step_x(-(e2.y - e1.y) / area, e2.y / area, -e1.y / area), step_y((e2.x - e1.x) / area, -e2.x / area, e1.x / area);
@@ -766,7 +840,8 @@ void Texturer::PaintTriangle(uint32_t t, int view, const std::vector<glm::vec3>&
         const bool inside = std::min({w.x, w.y, w.z}) >= -1e-5f;
         uint8_t* pixel = &page.rgba[((size_t)y * page.size + x) * 4];
         if (!inside && pixel[3] >= 128) return;
-        const glm::vec3 in = glm::clamp(w, 0.0f, 1.0f);
+        glm::vec3 in = glm::clamp(w, 0.0f, 1.0f);
+        in /= in.x + in.y + in.z;  // also beside the triangle
         // steeper than linear, so that two photos are mixed only close to the seam
         float weight = 0, all = 0;
         for (int j = 0; j < shared; ++j) {
@@ -792,8 +867,8 @@ void Texturer::PaintTriangle(uint32_t t, int view, const std::vector<glm::vec3>&
         const int base = inside ? 128 : 0;
         const float before = pixel[3] > base ? (pixel[3] - base) / 127.0f : 0;
         const float share = weight / (before + weight);
-        for (int k = 0; k < 3; ++k) pixel[k] = (uint8_t)(pixel[k] * (1 - share) + colour[k] * share + 0.5f);
-        pixel[3] = (uint8_t)(base + glm::clamp((int)std::lround((before + weight) * 127), 1, 127));
+        for (int k = 0; k < 3; ++k) pixel[k] = ToByte(pixel[k] * (1 - share) + colour[k] * share);
+        pixel[3] = (uint8_t)(base + ToInt((before + weight) * 127 + 0.5f, 1, 127));
     });
 }
 
@@ -815,13 +890,13 @@ void Texturer::Paint() {
     }
     int count = 0, done = 0;
     for (const auto& list : work) count += !list.empty();
-    out_.views_used = count;
     std::vector<glm::vec3> seen(mesh_.vertices.size());
     Photo photo;
     for (int v = 0; v < (int)views_.size(); ++v) {
         if (work[v].empty()) continue;
         progress_(TextureStep::kPaint, ++done, count);
         if (!load_(v, 1, photo) || photo.width != views_[v].width || photo.height != views_[v].height) continue;
+        ++out_.views_used;
         const glm::mat4& to_camera = places_[v].to_camera;
         for (uint32_t t : work[v]) for (int k = 0; k < 3; ++k) {
             const uint32_t i = mesh_.triangles[t][k];
@@ -835,7 +910,8 @@ void Texturer::Paint() {
 // What no photo shows gets the colours around it, spread over the surface.
 void Texturer::ColourUnseen() {
     const size_t n = mesh_.vertices.size();
-    std::vector<glm::vec3> colour(n, glm::vec3(0));
+    std::vector<glm::vec3>& colour = colour_;
+    colour.assign(n, glm::vec3(0));
     std::vector<float> weight(n, 0);
     glm::dvec3 all(0);
     double sum = 0;
@@ -897,28 +973,37 @@ void Texturer::ColourUnseen() {
         }
         for (uint32_t t : chart.triangles) for (int k = 0; k < 3; ++k) if (!known[mesh_.triangles[t][k]]) colour[mesh_.triangles[t][k]] = best;
     }
+}
 
+void Texturer::PaintUnseen() {
+    for (const Flat& flat : flats_) {
+        TexturePage& page = out_.pages[flat.place.page];
+        for (int y = 0; y < kCell; ++y) for (int x = 0; x < kCell; ++x) {
+            uint8_t* pixel = &page.rgba[((size_t)(flat.place.y * kCell + y) * page.size + flat.place.x * kCell + x) * 4];
+            for (int k = 0; k < 3; ++k) pixel[k] = ToByte(flat.colour[k]);
+            pixel[3] = 255;
+        }
+    }
     for (const Chart& chart : charts_) {
+        if (chart.flat != kNone) continue;
         TexturePage& page = out_.pages[chart.place.page];
         for (uint32_t t : chart.triangles) {
             glm::vec2 p[3];
             glm::vec3 c[3];
-            for (int k = 0; k < 3; ++k) p[k] = OnPage(node_[t * 3 + k]), c[k] = colour[mesh_.triangles[t][k]];
-            const auto put = [&](int x, int y, const glm::vec3& w) {
+            for (int k = 0; k < 3; ++k) p[k] = OnPage(node_[t * 3 + k]), c[k] = colour_[mesh_.triangles[t][k]];
+            const auto put = [&](int x, int y, const glm::vec3& w, bool inside) {
                 const glm::vec3 in = glm::clamp(w, 0.0f, 1.0f);
                 uint8_t* pixel = &page.rgba[((size_t)y * page.size + x) * 4];
-                const bool inside = std::min({w.x, w.y, w.z}) >= -1e-5f;
                 if (pixel[3] >= (inside ? 128 : 1)) return;  // also fills in for a photo that could not be read any more
-                const glm::vec3 value = settings_.hide_unseen && chart.view == kNone ? glm::vec3(128)
-                                      : glm::clamp((c[0] * in.x + c[1] * in.y + c[2] * in.z) / (in.x + in.y + in.z), 0.0f, 255.0f);
-                for (int k = 0; k < 3; ++k) pixel[k] = (uint8_t)(value[k] + 0.5f);
+                const glm::vec3 value = (c[0] * in.x + c[1] * in.y + c[2] * in.z) / (in.x + in.y + in.z);
+                for (int k = 0; k < 3; ++k) pixel[k] = ToByte(value[k]);
                 pixel[3] = inside ? 255 : 127;
             };
-            Draw(p, 1.0f, page.size, page.size, put);
-            for (int k = 0; k < 3; ++k) {  // a sliver may contain no pixel at all
+            Draw(p, 1.0f, page.size, page.size, [&](int x, int y, const glm::vec3& w) { put(x, y, w, std::min({w.x, w.y, w.z}) >= -1e-5f); });
+            for (int k = 0; k < 3; ++k) {  // a sliver may contain no pixel at all; what a photo painted there stays
                 glm::vec3 w(0);
                 w[k] = 1;
-                put(glm::clamp((int)p[k].x, 0, page.size - 1), glm::clamp((int)p[k].y, 0, page.size - 1), w);
+                put(ToInt(p[k].x, 0, page.size - 1), ToInt(p[k].y, 0, page.size - 1), w, false);
             }
         }
     }
@@ -926,7 +1011,7 @@ void Texturer::ColourUnseen() {
 
 // Fills the space between the pieces with the colours around it: smaller versions of the page, made for the display,
 // mix neighbouring pixels.
-void Texturer::Finish(TexturePage& page) const {
+void Texturer::FillGaps(TexturePage& page) const {
     struct Level { int size; std::vector<uint8_t> rgba; };
     std::vector<Level> levels;
     const std::vector<uint8_t>* above = &page.rgba;
@@ -966,15 +1051,9 @@ void Texturer::Finish(TexturePage& page) const {
 
 void Texturer::Output() {
     if (settings_.hide_unseen)
-        for (const Chart& chart : charts_) {
-            if (chart.view != kNone) continue;
-            TexturePage& page = out_.pages[chart.place.page];
-            for (uint32_t t : chart.triangles) {
-                glm::vec2 p[3];
-                for (int k = 0; k < 3; ++k) p[k] = OnPage(node_[t * 3 + k]);
-                Draw(p, 1.0f, page.size, page.size, [&](int x, int y, const glm::vec3&) { page.rgba[((size_t)y * page.size + x) * 4 + 3] = 0; });
-            }
-        }
+        for (const Flat& flat : flats_)
+            for (int y = 0; flat.hidden && y < kCell; ++y) for (int x = 0; x < kCell; ++x)
+                out_.pages[flat.place.page].rgba[((size_t)(flat.place.y * kCell + y) * settings_.page_size + flat.place.x * kCell + x) * 4 + 3] = 0;
     out_.vertices = mesh_.vertices;
     out_.normals = mesh_.normals;
     if (out_.normals.size() != out_.vertices.size()) {
@@ -989,7 +1068,7 @@ void Texturer::Output() {
     for (int page = 0; page < (int)out_.pages.size(); ++page)
         for (const Chart& chart : charts_)
             for (uint32_t t : chart.triangles) {
-                if (chart.place.page != page) break;
+                if (PageOf(chart) != page) break;
                 out_.triangles.push_back(mesh_.triangles[t]);
                 out_.uv_triangles.emplace_back(node_[t * 3], node_[t * 3 + 1], node_[t * 3 + 2]);
                 out_.page.push_back(page);
@@ -1004,7 +1083,24 @@ void Texturer::Output() {
 bool MakeTextures(const Mesh& mesh, const std::vector<View>& views, const TextureSettings& settings, const LoadPhoto& load,
                   const TextureProgress& progress, TexturedMesh& out) {
     out = TexturedMesh();
-    return Texturer(mesh, views, settings, load, progress, out).Run();
+    if (mesh.triangles.empty()) return false;
+    std::vector<PhotoPlace> places;
+    if (settings.align) {
+        AlignPhotos(mesh, views, load, [&](int done) { progress(TextureStep::kAlign, done, (int)views.size()); }, places);
+    } else {
+        for (const View& view : views) places.emplace_back(view);
+    }
+    float factor = 1;
+    for (int time = 0; ; ++time, factor *= kSimpler) {
+        const Mesh simpler = time ? Simplify(mesh, factor) : Mesh();
+        Texturer texturer(time ? simpler : mesh, views, places, settings, load, progress, out);
+        const bool fits = texturer.Plan(), last = !settings.simplify || time == kSimplerTimes;
+        if (!last && (!fits || texturer.Wasteful())) continue;
+        if (!fits) return false;
+        out.simplified = factor;
+        texturer.Finish();
+        return true;
+    }
 }
 
 }  // namespace parallax

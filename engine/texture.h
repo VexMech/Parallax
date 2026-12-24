@@ -35,6 +35,7 @@ struct TextureSettings {
     float finest = 0.0005f;         // texture pixels are never smaller than this on the surface (m)
     bool align = true;              // correct the places of the photos first, so that they agree with each other
     bool hide_unseen = false;       // what no photo shows becomes transparent instead of getting the colours around it
+    bool simplify = true;           // simplify the mesh (Simplify) if its many small pieces leave too little room on the pages
 };
 
 struct TexturePage {
@@ -51,8 +52,10 @@ struct TexturedMesh {
     std::vector<TexturePage> pages;
     // for logs and tests
     std::vector<int> view;                     // of every triangle; -1: no photo shows it
-    int charts = 0, views_used = 0;
+    int charts = 0;
+    int views_used = 0;                        // photos on the pages. 0: only one colour, the textures say nothing
     float texel = 0;                           // size of a texture pixel on the surface (m), where the photos are fine enough
+    float simplified = 1;                      // the factor, if it had to be
 };
 
 // Reads photo `view`, at least 1/shrink of its size in each direction. False: it can't be read and is left out.
@@ -69,7 +72,8 @@ bool MakeTextures(const Mesh& mesh, const std::vector<View>& views, const Textur
                   const TextureProgress& progress, TexturedMesh& out);
 
 // The same shape with about 1/factor of the vertices; flat areas lose the most. Normals are made new, colours dropped.
-Mesh Simplify(const Mesh& mesh, float factor);
+// No edge gets longer than `longest` (m): a large triangle often has no photo that shows all of it.
+Mesh Simplify(const Mesh& mesh, float factor, float longest = 0.2f);
 
 // Unit normals of the vertices from the triangles around them.
 void MakeNormals(Mesh& mesh);
@@ -86,6 +90,10 @@ std::string PageName(const std::string& path, int page);
 bool WriteObj(const TexturedMesh& mesh, const std::string& path, const glm::mat3& turn = glm::mat3(1.0f));
 
 // --- parts of the above, public for the tests ---
+
+// As int, not outside low..high; low if it is not a number. A plain cast of such a value is undefined, and differs
+// between PC and phone.
+inline int ToInt(float value, int low, int high) { return value > low ? (value < high ? (int)value : high) : low; }
 
 // The corrected place of a photo.
 struct PhotoPlace {
