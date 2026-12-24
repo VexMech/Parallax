@@ -81,6 +81,21 @@ static int Frames(Reconstruction& r) {
     return count;
 }
 
+// Most memory (MB) since the last call. Resident, so with the libraries.
+static double PeakMemory() {
+    double kb = 0;
+    char line[256];
+    if (FILE* file = fopen("/proc/self/status", "r")) {
+        while (fgets(line, sizeof(line), file)) sscanf(line, "VmHWM: %lf", &kb);
+        fclose(file);
+    }
+    if (FILE* file = fopen("/proc/self/clear_refs", "w")) {
+        fputs("5", file);
+        fclose(file);
+    }
+    return kb / 1024;
+}
+
 // The model after the scan: our mesh, then the photos on it. Kept in `folder` for run.ps1 -Results.
 static void Textures(Reconstruction& r, const std::string& folder) {
     mkdir(folder.c_str(), 0755);
@@ -108,9 +123,10 @@ static void Textures(Reconstruction& r, const std::string& folder) {
         const int errors = Errors::Count();
         std::string last;
         std::map<std::string, int> steps;
+        PeakMemory();
         t0 = Now();
         CHECK(Texturize(r.dataset, rebuild.output, output, options, [&](const std::string& text) { last = text; ++steps[text.substr(0, text.find(' '))]; }));
-        printf("textures (%s): %.1f s\n", output.c_str(), (Now() - t0) / 1000);
+        printf("textures (%s): %.1f s, at most %.0f MB\n", output.c_str(), (Now() - t0) / 1000, PeakMemory());
         CHECK(Errors::Count() == errors + (run == 2) && last.empty());
         CHECK(steps["ANALYSE"] == 2 * Frames(r) && steps["UNWRAP"] == 1 && steps["CONVERT"] == 1 && steps["IMAGE"] > 0);
         // as the app's viewer and export read it
