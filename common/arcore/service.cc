@@ -291,6 +291,19 @@ namespace oc {
             google->SetRecording(on);
     }
 
+    void ARCoreService::SetWaiting(bool on) {
+        if (mode_ < HUAWEI_SFM)
+            google->SetWaiting(on);
+    }
+
+    bool ARCoreService::IsTracking() {
+        return (mode_ >= HUAWEI_SFM) || google->IsTracking();
+    }
+
+    bool ARCoreService::UsesDepth() {
+        return (mode_ < HUAWEI_SFM) && google->UsesDepth();
+    }
+
     Image *ARCoreService::GetDepthmap() {
         if (mode_ >= HUAWEI_SFM)
             return huawei->GetDepthMap(false, true, 1);

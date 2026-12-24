@@ -9,8 +9,10 @@
 #include <data/frames.h>
 #include <editor/selector.h>
 #include <live.h>
+#include <position.h>
 #include <tango/retango.h>
 #include <thread/errors.h>
+#include <thread/recording.h>
 #include <thread/scene.h>
 #include <thread/worker.h>
 
@@ -32,7 +34,7 @@ namespace oc {
 
     class Reconstruction {
     public:
-        enum ReconstructionThread { DUMMY, POSE_CORRECTION, RECONSTRUCTION };
+        enum ReconstructionThread { DUMMY, POSE_CORRECTION, RECONSTRUCTION, POSITION_CHECK };
 
         struct CVDescription {
             std::vector< cv::KeyPoint > keypoints;
@@ -59,6 +61,12 @@ namespace oc {
         void Setup(double res, double dmin, double dmax, int noise, bool holesFilling,
                    bool poseCorrection, bool clearing, std::string dataset_path);
         void SetPhotoMode(bool on);
+        /** Records or not, because the user said so. */
+        void SetRecording(bool on);
+        /** The map holds something, also while a look back shows the time before the first frame. With binder_. */
+        bool HasScan() const { return scan->Map().BlockCount() > 0; }
+        /** The app goes to the background. */
+        void Pause(bool can_check);
         /** Runs one frame job on the worker. Call with binder_ taken; the job gives
          *  it back when it ends (or Start does, if the frame has to be dropped). */
         void Start(ReconstructionThread thread);
@@ -101,13 +109,12 @@ namespace oc {
         double frame_timestamp;
         bool frame_sparse;
         bool holes_filling;
-        bool photo_mode;
         bool pose_correction;
-        bool t3dr_is_running_;
+        Recording recording;
+        parallax::PositionCheck position_check;     // binder_
         //tracking
         std::string event_;
         std::string progress_;
-        std::atomic<bool> jumped;
         std::atomic<bool> paused;
         std::atomic<bool> tracked;
         std::atomic<bool> lost;

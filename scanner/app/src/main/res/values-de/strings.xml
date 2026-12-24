@@ -8,7 +8,7 @@
     <string name="capture">Scannen</string>
     <string name="settings">Einstellungen</string>
     <string name="scene_res">Wählen Sie die Aufnahmeauflösung</string>
-    <string name="jump">Die App hat festgestellt, dass die Bewegungsverfolgungsdaten ungültig sind. Überprüfen Sie, ob das Gerät die richtige Position anzeigt, und klicken Sie dann auf das Aufzeichnungssymbol, um den Scanvorgang fortzusetzen.</string>
+    <string name="jump">Prüfen Sie, ob der Scan noch an seinem Platz ist, und tippen Sie dann auf Aufnahme oder Foto.</string>
     <string name="move">Bewegen Sie das Gerät, um mit dem Scannen zu beginnen.</string>
     <string name="continue_question">Wollen Sie fortfahren?</string>
     <string name="info">Mit der Nutzung dieser App erklären Sie sich mit der #BEGIN#Datenschutzerklärung#END# einverstanden.\n\nAlle Daten werden im Ordner \"Models\" im internen Speicher gespeichert.</string>
@@ -186,7 +186,8 @@
     <!-- Scanning guidance (ScanGuidance.java) !-->
     <string name="hint_move_sideways">Langsam seitwärts bewegen</string>
     <string name="hint_too_fast">Zu schnell</string>
-    <string name="hint_turning">Sie drehen sich auf der Stelle</string>
+    <string name="hint_turning">Seitwärts bewegen</string>
+    <string name="hint_waiting">Zielen Sie auf etwas bereits Gescanntes und bewegen Sie sich seitwärts, oder tippen Sie zum Fortfahren auf Aufnahme.</string>
     <string name="hint_few_features">Zu wenig Details, auf eine strukturierte Fläche zielen</string>
     <string name="hint_dark">Zu dunkel</string>
     <string name="hint_little_depth">Wenig Tiefe hier</string>

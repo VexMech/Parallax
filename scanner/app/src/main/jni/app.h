@@ -49,7 +49,10 @@ namespace oc {
         void OnSurfaceCreated();
 
         bool AnimFinished();
-        bool DidARJump();
+        /** The recording started or stopped, not by the user (tells it once). */
+        bool DidRecordingChange();
+        /** 0: paused, 1: recording, 2: waiting until the position is sure, to go on recording */
+        int GetRecordingState();
         float GetView(int axis);
         float GetDistance(float x1, float y1, float x2, float y2);
         float GetFloorLevel(float x, float y, float z);
@@ -73,6 +76,8 @@ namespace oc {
 
     private:
         TextureOptions textureOptions_;
+        /** Can jobs find out if the position is right? Needs the depth of ARCore's Depth API. */
+        bool CanCheckPosition();
         void CapturePendingFrame();
         void DropPendingFrame();
         void LogDrawStats(const struct timespec& t0);

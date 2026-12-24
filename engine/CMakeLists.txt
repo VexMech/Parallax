@@ -6,7 +6,7 @@ set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 find_package(Threads REQUIRED)
 
-add_library(parallax_engine STATIC engine.cc mesh.cc align.cc depth_points.cc live.cc
+add_library(parallax_engine STATIC engine.cc mesh.cc align.cc depth_points.cc live.cc position.cc
             texture.cc atlas.cc simplify.cc texture_file.cc photo_align.cc)
 target_include_directories(parallax_engine PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}
                            ${CMAKE_CURRENT_SOURCE_DIR}/../third_party/glm)
@@ -19,6 +19,9 @@ add_test(NAME engine_test COMMAND engine_test)
 add_executable(texture_test tests/texture_test.cc)
 target_link_libraries(texture_test PRIVATE parallax_engine)
 add_test(NAME texture_test COMMAND texture_test)
+add_executable(scan_rules_test tests/scan_rules_test.cc)
+target_link_libraries(scan_rules_test PRIVATE parallax_engine)
+add_test(NAME scan_rules_test COMMAND scan_rules_test)
 
 # Dataset replay (tools/engine_eval), if libjpeg is there
 find_package(JPEG QUIET)

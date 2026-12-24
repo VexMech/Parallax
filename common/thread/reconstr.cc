@@ -37,6 +37,32 @@ namespace oc {
         return colour;
     }
 
+    // The points of the frame in the camera frame.
+    std::vector<glm::vec4> CameraPoints(const Reconstruction& r) {
+        std::vector<glm::vec4> points;
+        const glm::mat4 world2camera = glm::inverse(r.frame_pose[COLOR_CAMERA]);
+        points.reserve(r.frame_points.size());
+        for (const glm::vec4& p : r.frame_points)
+            points.emplace_back(glm::vec3(world2camera * glm::vec4(glm::vec3(p), 1.0f)), p.w);
+        return points;
+    }
+
+    // Is the camera where ARCore says? Fuses nothing; Recording::Decide() uses the answer.
+    void ProcessPositionCheck() {
+        struct timespec t0, t1;
+        clock_gettime(CLOCK_MONOTONIC, &t0);
+        Reconstruction* r = g_reconstruction;
+        const std::vector<glm::vec4> points = CameraPoints(*r);
+        const parallax::DepthMap depth = parallax::DepthFromPoints(points.data(), points.size(), r->GetCamera());
+        const bool sure = r->position_check.Add(r->scan->Map(), depth, r->frame_pose[COLOR_CAMERA]);
+        clock_gettime(CLOCK_MONOTONIC, &t1);
+        __android_log_print(ANDROID_LOG_INFO, "3DScanPosition",
+                            "overlap %.2f, agreement %.2f, elsewhere %.2f, beside %.2f: %s, %.0f ms", r->position_check.overlap,
+                            r->position_check.agreement, r->position_check.elsewhere, r->position_check.beside,
+                            sure ? "sure" : "not sure",
+                            (t1.tv_sec - t0.tv_sec) * 1e3 + (t1.tv_nsec - t0.tv_nsec) * 1e-6);
+    }
+
     void ProcessDummy() {
         // Not scanning: hold the token for 100 ms so the GL thread refreshes the
         // frame fields (camera image, pose) at about 10 Hz instead of every frame.
@@ -186,10 +212,7 @@ namespace oc {
             r->depth.ADD(r->frame_points, pose, r->frame_image);
             points = r->depth.Points();
         } else {
-            const glm::mat4 world2camera = glm::inverse(pose);
-            points.reserve(r->frame_points.size());
-            for (const glm::vec4& p : r->frame_points)
-                points.emplace_back(glm::vec3(world2camera * glm::vec4(glm::vec3(p), 1.0f)), p.w);
+            points = CameraPoints(*r);
         }
         const parallax::Camera camera = r->GetCamera();
         const parallax::DepthMap depth = parallax::DepthFromPoints(points.data(), points.size(), camera);
@@ -241,10 +264,7 @@ namespace oc {
                             job_ms[2] - job_ms[1], job_ms[3] - job_ms[2], job_ms[4] - job_ms[3], job_ms[5] - job_ms[4],
                             r->dataset->Pending(), r->scan->MemoryBytes() / 1048576.0);
 
-        //photo mode
-        if (g_reconstruction->photo_mode) {
-            g_reconstruction->t3dr_is_running_ = false;
-        }
+        g_reconstruction->recording.Fused();
 
         g_reconstruction->request_newprojection = true;
     }
@@ -255,13 +275,10 @@ namespace oc {
         // thread can post the next frame while the worker still counts the old job as
         // running. binder_ still allows only one frame in flight.
         worker_ = new Worker("3dr-worker", 2);
-        jumped = false;
         paused = true;
         tracked = false;
         lost = false;
-        photo_mode = false;
         request_newprojection = true;
-        t3dr_is_running_ = false;
 
         sprintf(pose_feedback, "");
         g_reconstruction = this;
@@ -338,6 +355,8 @@ namespace oc {
         std::string output = event_;
         if (strlen(pose_feedback) > 0)
             output = pose_feedback;
+        if (output.empty() && recording.Doubtful())
+            output = "MT_JUMP";
 
         if (lost)
             output = tracked ? "MT_LOST" : "MT_INIT";
@@ -437,7 +456,19 @@ namespace oc {
 
     void Reconstruction::SetPhotoMode(bool on) {
         binder_.Acquire();
-        photo_mode = on;
+        recording.SetPhotoMode(on);
+        binder_.Release();
+    }
+
+    void Reconstruction::SetRecording(bool on) {
+        binder_.Acquire();
+        recording.Set(on);
+        binder_.Release();
+    }
+
+    void Reconstruction::Pause(bool can_check) {
+        binder_.Acquire();
+        recording.AppPaused(can_check, HasScan(), position_check);
         binder_.Release();
     }
 
@@ -460,6 +491,9 @@ namespace oc {
                     break;
                 case RECONSTRUCTION:
                     ProcessReconstruction();
+                    break;
+                case POSITION_CHECK:
+                    ProcessPositionCheck();
                     break;
             }
         } catch (const std::exception& e) {
