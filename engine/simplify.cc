@@ -4,8 +4,9 @@
 // SPDX-License-Identifier: BSD-3-Clause
 #include <algorithm>
 #include <cmath>
-#include <iterator>
 #include <cstring>
+#include <iterator>
+#include <numeric>
 #include <queue>
 
 #include "texture.h"
@@ -45,6 +46,7 @@ struct Collapse {
 
 const double kBorder = 10;      // keeps the borders of the mesh in place
 const double kInPlane = 1e-3;   // on flat areas, where nothing else counts, prefers short edges
+const size_t kLeast = 4;        // vertices that a piece keeps
 
 }  // namespace
 
@@ -118,9 +120,20 @@ Mesh Simplify(const Mesh& mesh, float factor, float longest) {
     }
     std::sort(edges.begin(), edges.end());
 
-    size_t vertices = 0;
-    for (const auto& list : around) vertices += !list.empty();
-    const size_t wanted = std::max<size_t>(4, (size_t)(vertices / std::max(factor, 1.0f)));
+    // Loose pieces too small for so many fewer vertices are counted one by one: together they would use up what the rest may keep.
+    std::vector<uint32_t> piece(at.size());  // of each vertex: another vertex of it, in the end always the same one
+    std::iota(piece.begin(), piece.end(), 0);
+    const auto piece_of = [&](uint32_t v) {
+        while (piece[v] != v) v = piece[v] = piece[piece[v]];
+        return v;
+    };
+    for (const auto& edge : edges) piece[piece_of((uint32_t)(edge.first >> 32))] = piece_of((uint32_t)edge.first);
+    std::vector<size_t> count(at.size(), 0);  // vertices of each piece
+    for (uint32_t v = 0; v < at.size(); ++v) count[piece_of(v)] += !around[v].empty();
+    const auto small = [&](size_t vertices) { return vertices < kLeast * std::max(factor, 1.0f); };
+    size_t rest = 0;                          // vertices of all other pieces together
+    for (size_t& c : count) if (!small(c)) rest += c, c = 0;
+    const size_t wanted = std::max(kLeast, (size_t)(rest / std::max(factor, 1.0f)));
 
     std::priority_queue<Collapse> queue;
     const auto target = [&](uint32_t a, uint32_t b, double& cost) {
@@ -162,9 +175,12 @@ Mesh Simplify(const Mesh& mesh, float factor, float longest) {
         std::sort(list.begin(), list.end());
         list.erase(std::unique(list.begin(), list.end()), list.end());
     };
-    while (vertices > wanted && !queue.empty()) {
+    while (!queue.empty()) {
         const Collapse c = queue.top();
         queue.pop();
+        size_t& own = count[piece_of(c.a)];
+        const bool loose = own > 0;
+        if (loose ? own <= kLeast : rest <= wanted) continue;
         if (around[c.a].empty() || around[c.b].empty() || version[c.a] + version[c.b] != c.version) continue;
         // the ends may only share the vertices of the triangles that disappear, or the surface would touch itself
         size_t shared = 0;
@@ -174,6 +190,7 @@ Mesh Simplify(const Mesh& mesh, float factor, float longest) {
         common.clear();
         std::set_intersection(near_a.begin(), near_a.end(), near_b.begin(), near_b.end(), std::back_inserter(common));
         if (common.size() != shared || shared == 0 || shared > 2) continue;
+        if (shared == 1 && near_a.size() == 2 && near_b.size() == 2 && around[common[0]].size() == 1) continue;  // the last triangle of a piece
         // nor may two borders be joined across the surface (a vertex on a border has one neighbour more than triangles)
         if (shared == 2 && near_a.size() != around[c.a].size() && near_b.size() != around[c.b].size()) continue;
         double cost;
@@ -210,7 +227,7 @@ Mesh Simplify(const Mesh& mesh, float factor, float longest) {
             }
         }
         std::vector<uint32_t>().swap(around[c.b]);
-        --vertices;
+        --(loose ? own : rest);
         neighbours(c.a, near_a);
         // only the edges of this vertex have a new cost; its version makes the old entries invalid
         ++version[c.a];

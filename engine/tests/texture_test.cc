@@ -532,6 +532,54 @@ static void TestSpecks() {
     CHECK(MakeTextures(scene, views, settings, load, kQuiet, out));
     printf("  hardly any room: simplified %.0f, one pixel is %.0f mm\n", out.simplified, out.texel * 1000);
     CHECK(Sound(out, out.triangles.size()));
+    double left = 0;  // m2 of the wall
+    for (const glm::uvec3& t : out.triangles) {
+        const glm::vec3 a = out.vertices[t.x], n = glm::cross(out.vertices[t.y] - a, out.vertices[t.z] - a);
+        if (std::fabs(a.z - kWall) < 0.01f) left += glm::length(n) / 2;
+    }
+    printf("  %.2f of 6 m2 of the wall are left\n", left);
+    CHECK(left > 5.7);
+}
+
+// Pieces of a few pixels, close together on the page: those that share cells and those that just don't.
+static void TestTinyPieces() {
+    printf("colours of tiny pieces\n");
+    std::vector<glm::vec3> corners;
+    for (float x = -1.2f; x < 1.2f; x += 0.02f) for (float y = -0.8f; y < 0.8f; y += 0.02f) {
+        if (std::max(std::fabs(x), std::fabs(y)) < 0.7f) continue;  // no plate in front
+        const glm::vec3 a(x, y, kWall);
+        corners.insert(corners.end(), {a, a + glm::vec3(0, 0.012f, 0), a + glm::vec3(0.012f, 0, 0)});
+    }
+    const Mesh scene = Weld(corners);
+    const std::vector<View> views = Cameras();
+    for (int side : {256, 1024}) {
+        TextureSettings settings;
+        settings.page_size = side;
+        settings.max_pages = 1;
+        settings.align = false;
+        TexturedMesh out;
+        CHECK(MakeTextures(scene, views, settings, [&](int v, int shrink, Photo& photo) { photo = Take(views[v], shrink); return true; }, kQuiet, out));
+        CHECK(Sound(out, scene.triangles.size()));
+        double error = 0;  // at the corners, where the colours beside the piece count too
+        for (size_t t = 0; t < out.triangles.size(); ++t) for (int k = 0; k < 3; ++k) {
+            glm::vec3 w(0);
+            w[k] = 1;
+            const glm::vec3 d = glm::abs(PageAt(out, t, w) - Paint(out.vertices[out.triangles[t][k]], false));
+            error += (d.x + d.y + d.z) / 9 / out.triangles.size();
+        }
+        std::vector<glm::vec2> places;
+        for (const glm::uvec3& t : out.uv_triangles) places.push_back(out.uvs[t.x]);
+        std::sort(places.begin(), places.end(), [](const glm::vec2& a, const glm::vec2& b) { return a.x != b.x ? a.x < b.x : a.y < b.y; });
+        const size_t different = std::unique(places.begin(), places.end()) - places.begin();
+        printf("  page of %d: %zu places for %zu pieces, one pixel is %.1f mm, error %.1f\n", side, different, places.size(), out.texel * 1000, error);
+        CHECK(error < (side < 1000 ? 3 : 0.4));
+        size_t strange = 0;  // colours that the wall doesn't have, also between the pieces
+        for (size_t i = 0; i < out.pages[0].rgba.size(); i += 4) {
+            const uint8_t* p = &out.pages[0].rgba[i];
+            strange += p[0] < 35 || p[0] > 85 || p[1] < 65 || p[1] > 175 || p[2] < 85 || p[2] > 175;
+        }
+        CHECK(strange == 0);
+    }
 }
 
 static void TestFewPages() {
@@ -623,6 +671,31 @@ static void TestSimplify() {
     CHECK(std::fabs(area - 1) < 0.001);
     CHECK(flat.vertices.size() < 200);
 
+    // many loose pieces: they stay, and the surface keeps as much as without them
+    corners.clear();
+    Grid(corners, {0, 0}, {3, 2}, 0, 150, 100);
+    const size_t alone = Simplify(Weld(corners), 3).triangles.size();
+    std::mt19937 random(9);
+    std::uniform_real_distribution<float> one(0, 1);
+    for (int i = 0; i < 10000; ++i) {
+        const glm::vec3 a(3 * one(random), 2 * one(random), 1 + one(random)), x(0.01f, 0, 0), y(0, 0.01f, 0), z(0, 0, 0.01f);
+        if (i % 4) {
+            corners.insert(corners.end(), {a, a + x, a + y});
+        } else {  // closed
+            for (int k = 0; k < 8; ++k) {
+                const glm::vec3 p = k & 1 ? x : -x, q = k & 2 ? y : -y, r = k & 4 ? z : -z;
+                if ((k ^ k >> 1 ^ k >> 2) & 1) corners.insert(corners.end(), {a + p, a + q, a + r});
+                else corners.insert(corners.end(), {a + p, a + r, a + q});
+            }
+        }
+    }
+    const Mesh many = Simplify(Weld(corners), 3);
+    size_t surface = 0;
+    for (const glm::uvec3& t : many.triangles) surface += many.vertices[t.x].z < 0.5f;
+    printf("  wall: %zu triangles, %zu with 10000 loose pieces; %zu of those\n", alone, surface, many.triangles.size() - surface);
+    CHECK(surface > alone * 0.95 && surface < alone * 1.05);
+    CHECK(many.triangles.size() - surface >= 7500 + 2500 * 4 && many.triangles.size() - surface < 7500 + 2500 * 8);
+
     // joining
     const Mesh joined = Weld({{0, 0, 0}, {1, 0, 0}, {0, 1, 0}, {1, 0, 0}, {1, 1, 0}, {0, 1, 0}, {5, 5, 5}, {5, 5, 5}, {6, 6, 6}});
     CHECK(joined.vertices.size() == 4 && joined.triangles.size() == 2);
@@ -657,7 +730,7 @@ static void TestFile() {
 int main(int argc, char** argv) {
     const std::pair<const char*, void (*)()> tests[] = {{"colours", TestColours}, {"exposure", TestExposure}, {"seams", TestSeams}, {"fade", TestFade}, {"passer", TestPasserBy}, {"sharp", TestSharpness},
         {"large", TestLargeTriangles}, {"places", TestPlaces}, {"pattern", TestPattern}, {"broken", TestBrokenPhotos}, {"needles", TestNeedles}, {"specks", TestSpecks},
-        {"few", TestFewPages}, {"pack", TestPack}, {"simplify", TestSimplify}, {"file", TestFile}};
+        {"tiny", TestTinyPieces}, {"few", TestFewPages}, {"pack", TestPack}, {"simplify", TestSimplify}, {"file", TestFile}};
     for (const auto& test : tests) if (argc < 2 || !std::strcmp(argv[1], test.first)) test.second();
     printf(failures ? "%d checks FAILED\n" : "all tests passed\n", failures);
     return failures ? 1 : 0;
