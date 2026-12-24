@@ -922,7 +922,14 @@ as above, the desk with 67 frames, debug build:
 | Cancel | the dataset |
 | 684 frames, release build | 335,886 triangles (rebuild 12.8 s), textured, 124 s, 1225 MB, 32 °C |
 
-**Not done yet: a scan and a face scan with the phone in the hand.** The live scan was only opened with the phone lying on its camera: 30 fps, "too dark".
+**With the phone in the hand** (same day, release build, 4 cm, adb over Wi-Fi):
+
+- Room, 50 s, 320 depth frames: 29.2 fps (median), 6.8 of 8.0 new depth frames per second fused, 16 / 26 / 74 ms per fused frame (median / 90 % / longest).
+  Model ready 86 s after Save: 286,372 triangles, 39 m2, 4 textures.
+- The picture stood still 8 times for 0.15 to 0.9 s. The 7 longest ended 50 to 95 ms after ARCore logged `MAP SOLVE` (it recalculates its map); while it does that,
+  the drawing thread gets nothing from ARCore. Not new: the logs of 2026-12-06, with Tango3DR, have the same (up to 0.9 s).
+- Face scan saved. A face scan with no face in view left nothing behind (whether the message was shown was not checked).
+- Undo was not used in this scan, so it is only tested with recorded frames.
 
 **Textures with 4 to 5 times more triangles.** Same texture settings, same Tango3DR texturing, both meshes made from the same frames:
 

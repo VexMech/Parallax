@@ -153,7 +153,7 @@ differ by a few triangles. It now follows a small piece into the blocks next to 
 
 **The app's own code** (threads, dataset files, looking back, Undo, Clear, point cloud export, damaged files) was run with recorded frames on an
 emulator: [`tools/live_check`](../../tools/live_check/run.ps1), debug and release library, all checks passed. ARCore doesn't run there, so
-a real scan with the phone in the hand is still to be tested.
+that was checked with a real scan: 29 fps ([TESTING.md](../TESTING.md), "With the phone in the hand").
 
 The same on the phone (S20 FE, release library, without ARCore or the display, 2026-12-23), all checks passed. "Frame" is the whole job of the scan thread for one
 depth frame, with writing the files; the screen never waited longer than 1 ms for it. The number of frames doesn't slow it down.
