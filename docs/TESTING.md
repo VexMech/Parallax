@@ -1043,8 +1043,31 @@ also runs in the emulator. Numbers and pictures: [engine_own/RESULTS.md](engine_
   "simplify": all checks passed. It prints the most memory of each step.
 - The app: the setting "Photos analysis" is gone, an older model opens in the viewer and in the editor.
 
+**Sharp photos win** (branch `claude/great-herschel-d4e2eb`, 2026-12-24, PC only). In a scan by hand six posters came out blurry although sharp photos of them
+existed: sharpness was compared with the photos just before and after, and in a fast turn those are all blurred alike. Now about 20,000 places on the model compare all
+photos that show them with the second best one there. If too few places have a pattern, the speed of the phone decides, never the old rule.
+The test `fast` (a slow pass and a nearer, smeared one; with and without times, without a pattern, and with 30 smeared passes) fails with the old rule: 98 % smeared triangles, now 0 %.
+
+Old -> new, app settings, 4 pages of 2048 pixels, two scans at a time:
+
+| | room_012856 | lost_014139 | lost_014412 | desk | wall | room | long |
+|---|---|---|---|---|---|---|---|
+| detail (photos = 1) | 0.78 -> 0.88 | 0.91 -> 1.05 | 0.84 -> 1.19 | 1.00 -> 1.09 | 0.84 -> 0.92 | 0.92 -> 1.06 | 0.85 -> 0.94 |
+| bad places, % | 21.7 -> 18.5 | 5.7 -> 4.3 | 9.5 -> 10.7 | 10.3 -> 11.0 | 3.5 -> 3.1 | 15.8 -> 15.3 | 8.5 -> 9.0 |
+| seams, m per m² | 8.7 -> 5.8 | 8.3 -> 6.3 | 7.9 -> 5.8 | 8.4 -> 6.2 | 5.9 -> 5.1 | 8.5 -> 7.5 | 9.7 -> 7.1 |
+| average pixel, mm | 2.30 -> 2.25 | 1.72 -> 1.70 | 2.11 -> 2.07 | 0.98 -> 0.99 | 1.39 -> 1.38 | 1.61 -> 1.59 | 2.22 -> 2.16 |
+| time, s | 74 -> 87 | 45 -> 51 | 45 -> 51 | 10 -> 11 | 20 -> 23 | 40 -> 47 | 84 -> 100 |
+| most memory, MB | 257 -> 251 | 183 -> 183 | 229 -> 228 | 78 -> 79 | 143 -> 147 | 164 -> 164 | 235 -> 244 |
+
+- Blur of the ten posters in room_012856, on top of the best photo: 2.08 -> 1.37 mm (worst tenth 3.5 -> 1.9).
+- "Bad places" compares with ten steady photos of the scan. In lost_014412 the new ones are reflections in a mirror and places where that photo is blurred itself.
+  Desk and long were not looked at place by place.
+- The steps in colour at a seam are a little larger (room_012856 6.1 -> 6.4), as in sharper pictures everywhere, but there are fewer seams.
+- The book shelf (photo 468) agrees less with that photo, 0.46 -> 0.38: it was filmed only once, in a fast turn, so every photo of it is blurred, and the old texture was
+  partly that very photo. What really spoils it is the evened-out brightness, which turns bright books white. That was so before too.
+
 **Still to test on a phone:** a scan from start to saved model and "Export as 3D model" in the app itself, with the whole app's memory; one of our own textures in the
-viewer and the editor (the app can't read models that adb copied there); `.glb` export.
+viewer and the editor (the app can't read models that adb copied there); `.glb` export; time and memory of the new choice of photos.
 
 ### Parallax: Settings → Import scans from another folder (review fixes, 2026-12-08)
 
