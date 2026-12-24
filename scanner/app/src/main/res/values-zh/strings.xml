@@ -37,7 +37,6 @@
     <string name="upload_size_is">要上传的总大小为</string>
 
     <!-- Settings !-->
-    <string name="analyse_summary">在贴图前分析照片，确保只使用好的照片。</string>
     <string name="privacy_policy">隐私政策</string>
     <string name="sensor_usage">传感器使用</string>
     <string name="scan_postprocess">扫描后处理</string>

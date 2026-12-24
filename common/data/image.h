@@ -45,8 +45,6 @@ namespace oc {
         std::string GetName() { return name; }
         long GetTexture() { return texture; }
 
-        /** Decodes a JPEG of exactly width x height into NV21-like YUV; false on error. */
-        static bool JPG2YUV(std::string filename, unsigned char* data, int width, int height);
         static std::vector<unsigned int> TexturesToDelete();
 
     private:

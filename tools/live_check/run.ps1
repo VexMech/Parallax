@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-  Tests the app's live scan code (fusion, mesh, look back, Undo, Clear) on a phone or emulator without ARCore:
+  Tests the app's live scan code (fusion, mesh, look back, Undo, Clear) and the textured model after it on a phone or emulator without ARCore:
   live_check.cc scans a stored dataset again, with the lib3dscanner.so of a build. Works in /data/local/tmp and
   removes its folder there; touches no app. Build the app first (tools\build.ps1).
 
@@ -13,6 +13,7 @@ param(
   [ValidateSet('debug', 'release')][string]$Variant = 'debug',
   [string]$Voxel = '0.04',
   [int]$Frames = 0,     # only the first ones; 0 = all
+  [string]$Results = '',   # a folder for the textured models
   [string]$Ndk = "$env:LOCALAPPDATA\Android\Sdk\ndk\28.2.13676358"
 )
 $ErrorActionPreference = 'Stop'
@@ -29,7 +30,7 @@ function Invoke-Tool($exe, [string[]]$arguments) {
 }
 
 $include = 'common', 'engine', 'third_party\glm', 'third_party\opencv\include', 'third_party\libpng',
-           'third_party\libjpeg-turbo\include', 'third_party\delaunay', 'third_party\tango_3d_reconstruction\include' |
+           'third_party\libjpeg-turbo\include', 'third_party\delaunay' |
            ForEach-Object { "-I$root\$_" }
 Invoke-Tool "$bin\aarch64-linux-android26-clang++.cmd" (@('-O2', '-std=c++17', '-fPIE', '-pie', '-w', '-DANDROID', '-Wl,--allow-shlib-undefined') + $include +
   @("$PSScriptRoot\live_check.cc", '-Wl,--no-as-needed', '-Wl,-rpath,$ORIGIN/lib') + (Get-ChildItem $libs -Filter *.so).FullName +
@@ -48,6 +49,7 @@ try {
   $limit = if ($Frames) { "sed -i 's/^[0-9]*/$Frames/' $on/in/state.txt;" } else { '' }
   & $adb -s $Serial shell "cd $on && tar -xf in.tar -C in && rm in.tar && $limit chmod 755 live_check && ./live_check in out $Voxel"
   $code = $LASTEXITCODE
+  if ($Results) { Invoke-Tool $adb @('-s', $Serial, 'pull', "$on/out/model", $Results) | Out-Null }
 } finally {
   & $adb -s $Serial shell "rm -rf $on"
   Remove-Item "$build\in.tar", "$build\in.txt" -ErrorAction SilentlyContinue

@@ -43,7 +43,6 @@
     <string name="upload_size_is">Total size to upload is</string>
 
     <!-- Settings !-->
-    <string name="analyse_summary">Analyze photos before texturing and ensure only good photos are used.</string>
     <string name="privacy_policy">Privacy policy</string>
     <string name="sensor_usage">Sensors usage</string>
     <string name="scan_postprocess">Scanning postprocess</string>

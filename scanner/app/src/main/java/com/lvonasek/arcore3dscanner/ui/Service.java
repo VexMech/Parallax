@@ -18,7 +18,7 @@ import com.lvonasek.arcore3dscanner.main.JNI;
 import java.io.File;
 
 /**
- * Runs saving and post-processing (rebuild, Tango3DR texturing, Poisson) of a scan, one job at a
+ * Runs saving and post-processing (rebuild, texturing, Poisson) of a scan, one job at a
  * time. What is left to do for a scan is in ScanStore, not here.
  *
  * It is a foreground service of type dataSync ("local file processing"), so the system

@@ -21,7 +21,7 @@ const float kSteepest = 0.1f;         // cosine of 84 degrees: photos seeing a t
 const float kFarDepth = 1.5f;         // m; at this distance a photo counts half as much as from very near
 const float kOwnDepth = 0.015f;       // m; the mesh may be this much in front of itself, as it is drawn in pixels
 const float kInFront = 0.05f;         // m; something this much nearer, right beside a triangle, may cover it in the photo
-const int kBeside = 4;                // pixels of the depth image
+const int kBeside = 8;                // pixels of the depth image
 const int kBlurNeighbours = 3;        // photos before and after, whose sharpness is compared
 const float kAgree = 25;              // a photo whose colour differs this much from the others' counts half
 const float kSeamCost = 0.03f;        // m; a seam of 1 m is as bad as this many m2 with a useless photo
@@ -29,6 +29,7 @@ const int kRounds = 40;               // of choosing
 
 // --- colours
 const float kStiff = 0.1f;            // how much the correction of colours resists changing within a piece
+const float kSameColour = 15;         // two photos of the same place differ less, after their brightness was evened out
 const float kFadeEdge = 0.06f;        // m; triangles with longer edges don't fade into the next photo
 
 // --- pages
@@ -295,7 +296,7 @@ void Texturer::Look() {
             }
             if (!good) continue;
             const float beside = at(nearest, p[3]);
-            const float clear = beside > 0 && beside < p[3].z - kInFront - 2 * kBeside * p[3].z / small.fx * slope ? 0.4f : 1.0f;
+            const float clear = beside > 0 && beside < p[3].z - kInFront - 2 * kBeside * p[3].z / small.fx * slope ? 0.25f : 1.0f;
             const float far = p[3].z / kFarDepth;
             Choice choice;
             choice.view = (uint16_t)v;
@@ -579,6 +580,7 @@ void Texturer::EvenOutSeams() {
             trust = 0.1f;
         }
         trust *= std::min(1.0f, length / 0.01f);
+        trust /= 1 + glm::dot(sum, sum) / (kSameColour * kSameColour);  // one of them shows something else there
         links.push_back({from_a, node_of(e.b, e.from), trust, sum});
         links.push_back({to_a, node_of(e.b, e.to), trust, sum});
     }

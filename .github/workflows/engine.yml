@@ -19,5 +19,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: cmake -S engine -B build/engine -DCMAKE_BUILD_TYPE=Release
-      - run: cmake --build build/engine --target engine_test --parallel
+      - run: cmake --build build/engine --target engine_test texture_test --parallel
       - run: build/engine/engine_test
+      - run: build/engine/texture_test

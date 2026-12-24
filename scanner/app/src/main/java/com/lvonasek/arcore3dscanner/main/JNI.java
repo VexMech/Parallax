@@ -19,7 +19,7 @@ public class JNI
   // Called when the Tango service is connected successfully.
   public static native boolean onARServiceConnected(Context context, double res, double dmin,
                                                     double dmax, int noise, boolean holes,
-                                                    boolean poseCorr, boolean distortion, boolean offset,
+                                                    boolean poseCorr, boolean offset,
                                                     boolean flashlight, int mode, boolean clearing, byte[] temp);
 
   // Setup the view port width and height.
@@ -63,7 +63,7 @@ public class JNI
 
   // Texturize 3D model
   // False: no textured model was written (the native error is in takeError()).
-  public static native boolean texturize(byte[] input, byte[] output, boolean poisson, boolean twoPass);
+  public static native boolean texturize(byte[] input, byte[] output, boolean poisson);
 
   // Debug builds: failures to force for tests ("texturize"), from debug.scanner.fail.
   public static native void setDebugFailures(byte[] value);

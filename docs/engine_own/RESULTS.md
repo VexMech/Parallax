@@ -1,6 +1,6 @@
 # Parallax's own engine: test results
 
-Date: 2026-12-22, live scan 2026-12-23. Engine: [`engine/`](../../engine/README.md). Tools: [`tools/engine_eval/`](../../tools/engine_eval/README.md).
+Date: 2026-12-22, live scan and textures 2026-12-23. Engine: [`engine/`](../../engine/README.md). Tools: [`tools/engine_eval/`](../../tools/engine_eval/README.md).
 Raw numbers: [`results/`](results/) (`own` = ours, `se2` = supereight2).
 
 ## In short
@@ -16,6 +16,7 @@ Raw numbers: [`results/`](results/) (`own` = ours, `se2` = supereight2).
   the same.
 - **On the phone it leaves plenty of room for 30 fps at 4 cm**, measured outside the app. 3 cm fits on an
   idle phone, but not always on a busy one.
+- **Our own textures are clearly sharper than Tango3DR's**, but show a few more wrong spots and seams.
 
 ## The model after a scan (what the app saves now)
 
@@ -88,9 +89,59 @@ has surface at all, so the rest would be invented. The long edges are the ragged
 Raw numbers of the app's models: [`results/app_phone.txt`](results/app_phone.txt). Texture detail:
 [`texture_detail.py`](../../tools/engine_eval/texture_detail.py), holes and open edges: [`holes.py`](../../tools/engine_eval/holes.py).
 
+## The textures (photos on the model)
+
+Since 2026-12-23 our own code (`engine/texture.h`) puts the photos on the model; the app calls no Tango3DR function any more. How it
+works: [`engine/README.md`](../../engine/README.md). Below, the same models and the same photos: textured by Tango3DR on the phone, and by ours on the
+PC with the app's settings (4 pages of 2048 pixels). **Time and memory on the phone are not measured yet.**
+
+Photo, Tango3DR, ours:
+
+![Desk](texture_desk.jpg)
+![Wall](texture_wall.jpg)
+![Room](texture_room.jpg)
+
+| | desk, Tango3DR | desk, ours | wall, Tango3DR | wall, ours | room, Tango3DR | room, ours |
+|---|---:|---:|---:|---:|---:|---:|
+| strength of fine detail, photo = 1 | 0.69 | **0.99** | 0.72 | **0.85** | 0.53 | **0.95** |
+| typical pixel on the surface, mm | 1.06 | 0.98 | 1.56 | 1.40 | 1.85 | 1.64 |
+| match with the photos, 1 = same | 0.79 | 0.80 | 0.88 | 0.89 | 0.77 | 0.77 |
+| places that match badly | **6.8 %** | 10.0 % | **2.2 %** | 3.3 % | **9.9 %** | 12.9 % |
+| colour step at seams | 9.1 | **7.6** | 6.7 | **6.0** | 6.6 | **6.0** |
+| the same at other triangle edges | 6.0 | 6.8 | 4.5 | 4.4 | 3.7 | 5.0 |
+| length of seams per m² of surface | **7.7 m** | 23 m | **7.1 m** | 16 m | **7.5 m** | 24 m |
+| size of the pages, MB | **7** | 11 | **12** | 16 | **9** | 16 |
+
+**Better:** clearly sharper, and hardly any double pictures. Tango3DR mixes several photos that don't quite agree; ours first moves the
+photos into place and then uses one photo per triangle. The colour steps at seams are smaller.
+
+**Worse:**
+
+- **More places that don't match the photos** (above). Where the shape is wrong, one photo can show a piece of something else, for example a strip
+  of the dresser on the door behind it; Tango3DR's mixing hides part of that.
+- **Two to three times as much seam**, and a few can be seen: the desk picture shows a slightly bluish patch with an edge on the white door.
+- **Files are a third to three quarters larger.** Finer detail compresses less.
+- **Colours are duller.** Ours keeps the colours of the photos; Tango3DR made them brighter and bluer.
+- 17 to 25 % of the triangles are seen by no usable photo (backs, hidden, or never in view). They get the colours around them, so they look smooth.
+
+| on the PC | desk (67 photos) | wall (135) | room (281) |
+|---|---:|---:|---:|
+| time | 12 s | 25 s | 48 s |
+| memory, at most | 78 MB | 142 MB | 163 MB |
+
+Up to four threads for moving the photos, one for the rest. The memory is for texturing alone.
+
+How it was measured: [`texture_detail.py`](../../tools/engine_eval/texture_detail.py) (detail, pixel),
+[`texture_match.py`](../../tools/engine_eval/texture_match.py) (small parts of 4 photos per scan, which may be a few pixels off),
+[`seams.py`](../../tools/engine_eval/seams.py) (difference of the colours 2 mm left and right of an edge, 0 to 255). `texture_detail.py` also prints how well detail lies where
+ARCore's poses put it. That number is low for ours, on purpose: the photos were moved.
+
+**The settings:** number of pages and "simplify" work as before. "Poisson" also: the surface it invents is transparent. **"Photos analysis" is
+gone**: it compared the photos first and left out bad ones, which now always happens.
+
 ## The live scan (what is on the screen while scanning)
 
-Since 2026-12-23 the live scan, Undo and Clear run on this engine; Tango3DR only makes the textures. **Not measured on a phone in the
+Since 2026-12-23 the live scan, Undo and Clear run on this engine. **Not measured on a phone in the
 app yet.** All numbers here are from the PC, with the app's settings (4 cm, 4 m, noise filter 9).
 
 Both live meshes were made from the same frames: Tango3DR's was stored by the phone during the scan (`live_mesh.py`), ours comes from
@@ -178,7 +229,7 @@ There is no laser-scanned truth to compare with. "Missing" and "new" are relativ
 
 Left to right: Tango3DR 4 cm, ours 4 cm, stock supereight2 1.5 cm, ours 1.5 cm. Compare the shapes in the
 top rows. Tango3DR's colours are sharper because its model has textures (photos on the surface). Ours has
-one colour per point so far; textures are a later part.
+one colour per point so far; the textures came later (see above).
 
 ![Desk](desk.png)
 ![Backpack and cap on a door](wall_backpack.png)

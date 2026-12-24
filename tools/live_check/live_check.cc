@@ -1,4 +1,4 @@
-// Runs the app's own native code for the live scan (Reconstruction in lib3dscanner.so) on a phone or emulator, without
+// Runs the app's own native code for the live scan and the model after it (lib3dscanner.so) on a phone or emulator, without
 // ARCore: a stored dataset is scanned again frame by frame, with look back, Undo and Clear, while another thread reads
 // the mesh as the screen does. Built and started by run.ps1. Exit code 0 = everything as expected.
 #include <algorithm>
@@ -7,10 +7,14 @@
 #include <cstdio>
 #include <map>
 #include <thread>
+#include <sys/stat.h>
 #include <tuple>
 #include <unistd.h>
 
+#include <data/file3d.h>
 #include <data/image.h>
+#include <postproc/rebuild.h>
+#include <postproc/texturize.h>
 #include <thread/reconstr.h>
 
 using namespace oc;
@@ -76,6 +80,49 @@ static int Frames(Reconstruction& r) {
     return count;
 }
 
+// The model after the scan: our mesh, then the photos on it. Kept in `folder` for run.ps1 -Results.
+static void Textures(Reconstruction& r, const std::string& folder) {
+    mkdir(folder.c_str(), 0755);
+    std::string error;
+    RebuildOptions rebuild;
+    rebuild.output = folder + "/mesh.obj";
+    double t0 = Now();
+    CHECK(Rebuild(&r, rebuild, &error));
+    printf("rebuild: %.1f s\n", (Now() - t0) / 1000);
+    const std::string broken = r.dataset->GetFileName(3, ".jpg");
+    for (int run = 0; run < 3; ++run) {
+        const std::string output = folder + (run == 0 ? "/model.obj" : run == 1 ? "/poisson.obj" : "/broken.obj");
+        TextureOptions options;
+        options.poisson = run == 1;
+        options.simplify = run == 2 ? 10 : 1;
+        if (run == 2) truncate(broken.c_str(), 5000);
+        const int errors = Errors::Count();
+        std::string last;
+        std::map<std::string, int> steps;
+        t0 = Now();
+        CHECK(Texturize(r.dataset, rebuild.output, output, options, [&](const std::string& text) { last = text; ++steps[text.substr(0, text.find(' '))]; }));
+        printf("textures (%s): %.1f s\n", output.c_str(), (Now() - t0) / 1000);
+        CHECK(Errors::Count() == errors + (run == 2) && last.empty());
+        CHECK(steps["ANALYSE"] == 2 * Frames(r) && steps["UNWRAP"] == 1 && steps["CONVERT"] == 1 && steps["IMAGE"] > 0);
+        // as the app's viewer and export read it
+        std::vector<Mesh> parts;
+        File3d(output, false).ReadModel(INT_MAX, parts);
+        size_t corners = 0;
+        for (Mesh& m : parts) {
+            if (m.vertices.empty()) continue;
+            corners += m.vertices.size();
+            CHECK(m.image && m.image->GetWidth() == 2048 && m.image->GetHeight() == 2048);
+            CHECK(m.uv.size() == m.vertices.size() && m.normals.size() == m.vertices.size());
+        }
+        CHECK(corners > 1000);
+        printf("  %zu triangles, %zu pages\n", corners / 3, parts.size() - 1);
+    }
+    TextureOptions options;
+    CHECK(!Texturize(r.dataset, folder + "/none.obj", folder + "/x.obj", options, [](const std::string&) {}));
+    CHECK(!Texturize(r.dataset, rebuild.output, folder + "/none/x.obj", options, [](const std::string&) {}));
+    CHECK(access((folder + "/x.obj").c_str(), F_OK) != 0);
+}
+
 int main(int argc, char** argv) {
     if (argc < 3) { fprintf(stderr, "live_check DATASET OUTPUT_DIR [voxel 0.04]\n"); return 2; }
     Dataset from(argv[1]);
@@ -83,7 +130,7 @@ int main(int argc, char** argv) {
     double x;
     from.ReadState(n, w, h, x, x, x, x);
     Reconstruction& r = *new Reconstruction();
-    r.Setup(argc > 3 ? atof(argv[3]) : 0.04, 0.01, 4, 9, false, false, false, true, argv[2]);
+    r.Setup(argc > 3 ? atof(argv[3]) : 0.04, 0.01, 4, 9, false, false, true, argv[2]);
 
     std::atomic<bool> done{false};
     double waited = 0;
@@ -145,7 +192,7 @@ int main(int argc, char** argv) {
     double t0 = Now();
     r.Undo(true, true);
     printf("Undo to %d frames: %.1f s\n", kept, (Now() - t0) / 1000);
-    CHECK(Frames(r) == kept && r.frame_index == at && r.texturize.GetEvent().empty());
+    CHECK(Frames(r) == kept && r.frame_index == at && r.progress_.empty());
     CHECK(Screen(r) == shapes[at]);
     for (int i = kept; i < n; ++i) Scan(r, from, i);
     CHECK(Frames(r) == n && Screen(r) == shapes[n - 1]);
@@ -168,6 +215,8 @@ int main(int argc, char** argv) {
         CHECK(colours ? grey < vertices / 10 : grey == vertices);
     }
 
+    Textures(r, std::string(argv[2]) + "/model");
+
     // back to the start, then a new scan; the same with Clear
     r.PreviewChange(INT_MIN / 2);
     r.Undo(true, true);
@@ -178,7 +227,7 @@ int main(int argc, char** argv) {
     r.render_mutex_.lock();
     r.frame_index = -1;
     r.scan->Clear();
-    r.texturize.Clear(r.dataset);
+    r.frames.Clear(r.dataset);
     r.render_mutex_.unlock();
     r.binder_.Release();
     CHECK(Frames(r) == 0 && Screen(r).empty());

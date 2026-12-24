@@ -191,8 +191,7 @@ namespace oc {
             for (const glm::vec4& p : r->frame_points)
                 points.emplace_back(glm::vec3(world2camera * glm::vec4(glm::vec3(p), 1.0f)), p.w);
         }
-        Tango3DR_CameraCalibration calibration = r->GetCalibration();
-        const parallax::Camera camera{(float)calibration.fx, (float)calibration.fy, (float)calibration.cx, (float)calibration.cy};
+        const parallax::Camera camera = r->GetCamera();
         const parallax::DepthMap depth = parallax::DepthFromPoints(points.data(), points.size(), camera);
         job_mark(); //0: depth image
 
@@ -204,11 +203,11 @@ namespace oc {
 
         //confirm that frame is in dataset
         r->dataset->WriteDistortion(r->frame_distortion);
-        r->texturize.Add(r->frame_image, r->frame_timestamp, &calibration, r->frame_pose, r->dataset);
+        r->frames.Add(r->frame_image, r->frame_timestamp, camera, r->frame_pose, r->dataset);
         job_mark(); //2: texture frame (JPEG, sharpness, pose files)
 
         //in memory: GetLatestIndex reads state.txt, which would wait for the queued writes
-        const int index = r->texturize.GetLastAdded();
+        const int index = r->frames.GetLastAdded();
         r->dataset->WritePreview(index, parallax::LiveScan::Pack(changes));
         std::vector<Component> holes;
         if (r->holes_filling) holes = FindHoles(changes);
@@ -327,18 +326,11 @@ namespace oc {
         return error;
     }
 
-    Tango3DR_CameraCalibration Reconstruction::GetCalibration() {
-        float w = frame_image->GetWidth();
-        float h = frame_image->GetHeight();
-        Tango3DR_CameraCalibration camera;
-        texturize.ApplyDistortion(camera, frame_distortion);
-        camera.width = (uint32_t) w;
-        camera.height = (uint32_t) h;
-        camera.cx = fabs(w * (1.0f - frame_calibration[2][0]) / 2.0f);
-        camera.cy = fabs(h * (1.0f - frame_calibration[2][1]) / 2.0f);
-        camera.fx = fabs(w * frame_calibration[0][0] / 2.0f);
-        camera.fy = fabs(h * frame_calibration[1][1] / 2.0f);
-        return camera;
+    parallax::Camera Reconstruction::GetCamera() {
+        const float w = frame_image->GetWidth(), h = frame_image->GetHeight();
+        const glm::mat4& m = frame_calibration;
+        return {std::fabs(w * m[0][0] / 2.0f), std::fabs(h * m[1][1] / 2.0f),
+                std::fabs(w * (1.0f - m[2][0]) / 2.0f), std::fabs(h * (1.0f - m[2][1]) / 2.0f)};
     }
 
     std::string Reconstruction::GetEvent() {
@@ -349,8 +341,11 @@ namespace oc {
 
         if (lost)
             output = tracked ? "MT_LOST" : "MT_INIT";
-        if (!texturize.GetEvent().empty())
-            output = texturize.GetEvent();
+        {
+            std::lock_guard<std::mutex> progress_lock(progress_mutex_);
+            if (!progress_.empty())
+                output = progress_;
+        }
         if (!GLSL::GetError().empty())
             output = GLSL::GetError();
         event_ = "";
@@ -358,20 +353,15 @@ namespace oc {
         return output;
     }
 
-    bool Reconstruction::InitTexturing(std::string input, bool fast) {
-        if (!texturize.Init(input, true, fast)) {
-            // the caller (App::Texturize) returns at once: give its locks back
-            render_mutex_.unlock();
-            binder_.Release();
-            return false;
-        }
-        return true;
+    void Reconstruction::SetProgress(std::string value) {
+        std::lock_guard<std::mutex> lock(progress_mutex_);
+        progress_ = std::move(value);
     }
 
     void Reconstruction::PreviewChange(int frames) {
         binder_.Acquire();
         try {
-            const int last = texturize.GetLatestIndex(dataset);
+            const int last = this->frames.GetLatestIndex(dataset);
             const int frame = (int)glm::clamp((long)frame_index + frames, -1L, (long)last);
             std::vector<parallax::BlockMesh> changes =
                     scan->LookBack(frame, [this](int i) { return dataset->ReadPreview(i); });
@@ -419,11 +409,10 @@ namespace oc {
     }
 
     void Reconstruction::Setup(double res, double dmin, double dmax, int noise, bool holesFilling,
-                               bool poseCorrection, bool distortion, bool clearing, std::string dataset_path) {
+                               bool poseCorrection, bool clearing, std::string dataset_path) {
         holes_filling = holesFilling;
         pose_correction = poseCorrection;
         lost = true;
-        texturize.SetDistortion(distortion);
 
         binder_.Acquire();
         delete dataset;
@@ -502,17 +491,17 @@ namespace oc {
     void Reconstruction::Undo(bool fromUser, bool colours) {
         binder_.Acquire();
         try {
-            const int last = texturize.GetLatestIndex(dataset);
+            const int last = this->frames.GetLatestIndex(dataset);
             if (!fromUser || (frame_index < last)) {
                 for (int i = last; fromUser && (i > frame_index); i--)
-                    texturize.DeleteLast(dataset);
+                    frames.DeleteLast(dataset);
                 FuseDataset(colours);
             }
         } catch (const std::exception& e) {   // mostly std::bad_alloc
             LOGE("Undo failed: %s", e.what());
             Errors::Report("undo", 0);
         }
-        texturize.SetEvent("");
+        SetProgress("");
         request_newprojection = true;
         event_mutex_.lock();
         sprintf(pose_feedback, "");
@@ -531,7 +520,7 @@ namespace oc {
         for (int i = 0; i < count; i++) {
             std::ostringstream ss;
             ss << "CONVERT " << i + 1 << "/" << count + 1;
-            texturize.SetEvent(ss.str());
+            SetProgress(ss.str());
             StoredFrame frame;
             if (!frame.Read(dataset, i, last))
                 continue;

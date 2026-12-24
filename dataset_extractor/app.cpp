@@ -18,7 +18,8 @@ int main(int argc, char** argv)
     //oc::ExporterDepthmaps().Process(dataset);
     //oc::ExporterFloorplan().Process(dataset, dataset->GetPath() + "/");
     //oc::ExporterPLY().Process(dataset, dataset->GetPath() + "/output.ply");
-    oc::Texturize().Process(dataset, dataset->GetPath() + "model.obj", true);
+    oc::Texturize(dataset, dataset->GetPath() + "/model.obj", dataset->GetPath() + "/textured.obj", oc::TextureOptions(),
+                  [](const std::string& text) { LOGI("%s", text.c_str()); });
     std::exit(0);
     return 0;
 }

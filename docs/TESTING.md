@@ -202,7 +202,7 @@ The ARCore back end logs under two tags:
   (depth mode, focus, plane finding), and for the first colour frame the CPU image size, its
   intrinsics, and an "intrinsics check" line. That line compares where ARCore maps the CPU image's
   principal point and focal length in display NDC with the display projection matrix that
-  `Reconstruction::GetCalibration` uses. Both must agree for the texture frames to line up.
+  `Reconstruction::GetCamera` uses. Both must agree for the texture frames to line up.
 - `3DScanDepth` (once per second of camera time): frame rate; tracking state and failure reason;
   new raw depth frames per second ("new") and those fused ("fused"); reprojected ("repeat") and
   unavailable frames; smoothed-depth acquisitions; for the last fused frame: depth size, pixels with
@@ -222,13 +222,12 @@ To try other ARCore configurations without rebuilding (read when a session start
 3DScanConfig list>` or `cam=-1` (ARCore's default config), `cpuimage=0|1` (texture frames from the
 GPU readback or the CPU image). App defaults: AUTOMATIC depth (raw depth and confidence are fused),
 autofocus, no plane finding, the camera config with the largest CPU image up to 1920 px on the long
-side, CPU-image texture frames of 1080 x 1920 (the old "fullHD" size: reconstr.cc, app.cc and
-postproc/texturize.cc expect multiples of 360 x 640).
+side, CPU-image texture frames of 1080 x 1920 (the old "fullHD" size: reconstr.cc and app.cc
+expect multiples of 360 x 640).
 
 Each texture frame's `<n>.tms` now holds `timestamp sharpness cx cy fx fy` (older datasets: only
-the timestamp). The sharpness is used to leave out motion-blurred frames; the intrinsics are set per
-frame by ApplyFrames because autofocus
-moves them: up to 0.45 % between sessions on the S20 FE).
+the timestamp). Texturing prefers sharp photos and uses each frame's own intrinsics, because autofocus
+moves them (up to 0.45 % between sessions on the S20 FE).
 
 ## Emulator
 
@@ -1002,7 +1001,7 @@ the real code), 2026-12-22:
 
 ### Our own engine runs the live scan (branch `claude/agitated-hopper-2d20c3`, 2026-12-23)
 
-Fusion, the mesh on the screen, Undo and Clear use `engine/live.h`; Tango3DR only makes the textures. "Tango3DR model" in the results above is
+Fusion, the mesh on the screen, Undo and Clear use `engine/live.h`. "Tango3DR model" in the results above is
 now the model of the live scan by our engine. Numbers: [engine_own/RESULTS.md](engine_own/RESULTS.md).
 
 **Without a phone in the hand:** [`tools/live_check`](../tools/live_check/run.ps1) scans a stored dataset again with the app's native library, in
@@ -1012,7 +1011,7 @@ now the model of the live scan by our engine. Numbers: [engine_own/RESULTS.md](e
 powershell -ExecutionPolicy Bypass -File tools\live_check\run.ps1 -Serial <serial> -Dataset <folder> -Frames 16
 ```
 
-It checks every frame, looking back, a frame that comes meanwhile, Undo, scanning on, Clear, the point cloud export, the model when the rebuild failed, and damaged files.
+It checks every frame, the textured model (also with Poisson, with fewer triangles, and with a broken photo; `-Results <folder>` keeps it), looking back, a frame that comes meanwhile, Undo, scanning on, Clear, the point cloud export, the model when the rebuild failed, and damaged files.
 2026-12-23, Android 12 emulator, debug (4 cm) and release (2 cm): all checks passed.
 
 **Still to test on a phone:** frame rate while scanning at 8, 4 and 2 cm, the steps the app offers (1 cm scans at 2 cm) (`tools\scan_log_stats.py` on the logcat; `3DScanJob` lines now name the

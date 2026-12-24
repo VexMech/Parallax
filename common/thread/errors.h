@@ -13,7 +13,7 @@ namespace oc {
     /**
      * Native errors that Java should hear about (review finding C3).
      *
-     * The code used to call exit(EXIT_SUCCESS) on any Tango3DR error, so the app
+     * The code used to call exit(EXIT_SUCCESS) on any error of the 3D library, so the app
      * vanished with status 0 and no message. Call Errors::Report instead and carry on
      * (skip the frame or block, return false): the error is logged at once, shown in
      * the scan / post-processing status line for 10 s (JNI.getEvent adds

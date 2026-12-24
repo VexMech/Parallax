@@ -37,7 +37,6 @@
     <string name="upload_size_is">Die Gesamtgröße zum Hochladen beträgt</string>
 
     <!-- Settings !-->
-    <string name="analyse_summary">Analysieren Sie die Fotos vor der Texturierung und stellen Sie sicher, dass nur gute Fotos verwendet werden.</string>
     <string name="privacy_policy">Datenschutzbestimmungen</string>
     <string name="sensor_usage">Verwendung von Sensoren</string>
     <string name="scan_postprocess">Scan-Nachprozess</string>

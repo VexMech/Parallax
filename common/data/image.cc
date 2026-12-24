@@ -631,36 +631,6 @@ namespace oc {
         return true;
     }
 
-    bool Image::JPG2YUV(std::string filename, unsigned char* data, int width, int height) {
-        std::vector<unsigned char> src;
-        if (!ReadFile(filename, src))
-            return false;
-
-        tjhandle jpeg = tjInitDecompress();
-        if (!jpeg) {
-            LOGE("tjInitDecompress failed");
-            return false;
-        }
-        //decompress data
-        bool ok = tjDecompressToYUV2(jpeg, src.data(), src.size(), data, width, 4, height,
-                                TJFLAG_FASTDCT | TJFLAG_FASTUPSAMPLE) == 0;
-        if (!ok)
-            LOGE("Unable to decode %s: %s", filename.c_str(), tjGetErrorStr());
-        tjDestroy(jpeg);
-        if (!ok)
-            return false;
-        int offset, offset2, x;
-        int size = width * height;
-        for (int y = 0; y < height / 2; y++) {
-            offset = size + y * width;
-            offset2 = size + y * 2 * width;
-            memcpy(data + offset, data + offset2, (size_t) width);
-            for (x = 0; x < width; x += 2)
-                data[offset + x] = data[size + offset2 + x];
-        }
-        return true;
-    }
-
     std::vector<unsigned int> Image::TexturesToDelete() {
         std::lock_guard<std::mutex> lock(image_textureMutex);
         std::vector<unsigned int> output;

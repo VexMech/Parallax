@@ -6,7 +6,6 @@
 #include <exporter/floorpln.h>
 #include <exporter/meshformats.h>
 #include <postproc/optimizer.h>
-#include <postproc/poisson.h>
 #include <postproc/texturize.h>
 #include <zconf.h>
 #include "app.h"
@@ -41,7 +40,7 @@ namespace oc {
 
     bool App::OnARServiceConnected(JNIEnv *env, jobject context, double res, double dmin,
                                    double dmax, int noise, bool holesFilling, bool poseCorrection,
-                                   bool distortion, bool offset, bool flashlight, int mode,
+                                   bool offset, bool flashlight, int mode,
                                    bool clearing, std::string dataset_path) {
 
         //mode -1: a finished scan is processed, which needs no camera
@@ -50,7 +49,7 @@ namespace oc {
             ar->SetOffset(offset ? (float) fabs(res) : 0);
             ar->SetResolution((float)fabs(res));
         }
-        reconstruction.Setup(res, dmin, dmax, noise, holesFilling, poseCorrection, distortion, clearing, dataset_path);
+        reconstruction.Setup(res, dmin, dmax, noise, holesFilling, poseCorrection, clearing, dataset_path);
 
         //can the scan be written?
         if (mode < 0)
@@ -507,7 +506,7 @@ namespace oc {
         reconstruction.frame_index = -1;
         reconstruction.scan->Clear();
         reconstruction.request_newprojection = true;
-        reconstruction.texturize.Clear(reconstruction.dataset);
+        reconstruction.frames.Clear(reconstruction.dataset);
         for (Mesh& m : reconstruction.scene.static_meshes_)
             m.Destroy();
         reconstruction.scene.static_meshes_.clear();
@@ -580,9 +579,7 @@ namespace oc {
     }
 
     void App::SetEvent(std::string value) {
-        reconstruction.event_mutex_.lock();
-        reconstruction.texturize.SetEvent(value);
-        reconstruction.event_mutex_.unlock();
+        reconstruction.SetProgress(value);
     }
 
     bool App::Load(std::string filename) {
@@ -728,119 +725,29 @@ namespace oc {
 
     void App::SetTextureParams(int detail, int res, int count) {
         reconstruction.binder_.Acquire();
-        reconstruction.texturize.SetTextureParams(detail, res, count);
+        textureOptions_.simplify = detail;
+        textureOptions_.page_size = res;
+        textureOptions_.max_pages = count;
         reconstruction.binder_.Release();
     }
 
-    bool App::Texturize(std::string input, std::string output, bool poisson, bool twoPass) {
-        LOGI("Texturize: start (poisson %d, two pass %d)", poisson, twoPass);
+    bool App::Texturize(std::string input, std::string output, bool poisson) {
+        LOGI("Texturize: start (poisson %d)", poisson);
         reconstruction.binder_.Acquire();
-        if (reconstruction.dataset) reconstruction.dataset->Flush(); //postproc/texturize.cc reads dataset files directly
+        reconstruction.dataset->Flush(); //postproc/texturize.cc reads the photos directly
         reconstruction.render_mutex_.lock();
         reconstruction.lost = false;
         reconstruction.scan->Clear();
-        //a failed Tango3DR call has been reported (Errors): give the locks back and stop
-        auto fail = [this]() {
-            reconstruction.render_mutex_.unlock();
-            reconstruction.binder_.Release();
-            return false;
-        };
-        //InitTexturing gives the locks back itself when it fails (or the mesh is empty)
+        bool ok = false;
         if (DebugFailure("texturize")) {
             Errors::Report("debug.scanner.fail texturize", 0);
-            return fail();
-        }
-
-        if (poisson) {
-            if (!reconstruction.InitTexturing(input, true)) return false;
-            if (!reconstruction.texturize.Process(input, false, false)) return fail();
-            reconstruction.texturize.SetEvent("POISSON");
-            Poisson().Process(input);
-            reconstruction.texturize.SetEvent("");
-        }
-
-        //texturize
-        if (twoPass) {
-            if (!reconstruction.InitTexturing(input, true)) return false;
-            if (!reconstruction.texturize.Process(output, true, false)) return fail();
-
-            std::vector<int> frames;
-            {
-                oc::Texturize texturize;
-                texturize.SetCallback(AnalyseCallback);
-                texturize.Process(reconstruction.dataset, output, false);
-                SetEvent("");
-                for (int i : texturize.GetFrames()) {
-                    frames.push_back(i);
-                }
-            }
-
-            if (!reconstruction.InitTexturing(output, false)) return false;
-            reconstruction.texturize.ApplyFrames(reconstruction.dataset, frames);
-            if (!reconstruction.texturize.Process(output, true, poisson)) return fail();
         } else {
-            if (!reconstruction.InitTexturing(input, false)) return false;
-            reconstruction.texturize.ApplyFrames(reconstruction.dataset);
-            if (!reconstruction.texturize.Process(output, true, poisson)) return fail();
-        }
-
-        LOGI("Texturize: textured mesh written, reorienting");
-
-        //reorient
-        glm::vec3 p, v;
-        char buffer[1024];
-        std::vector<std::string> model;
-        float yaw = glm::radians(reconstruction.dataset->ReadYaw());
-        float s = glm::sin(-yaw);
-        float c = glm::cos(-yaw);
-        FILE* file = fopen(output.c_str(), "r");
-        if (!file) {
-            Errors::Report("texturize: no output model", 0);
-            return fail();
-        }
-        while (true) {
-            if (!fgets(buffer, 1024, file))
-                break;
-            std::string sbuf = buffer;
-            while(!sbuf.empty() && isspace(sbuf[0])) {
-                sbuf = sbuf.substr(1);
-            }
-            if ((sbuf[0] == 'v') && (sbuf[1] != 't')) {
-                if (sbuf[1] == ' ') {
-                    sscanf(sbuf.c_str(), "v %f %f %f", &p.x, &p.y, &p.z);
-                } else {
-                    sscanf(sbuf.c_str(), "vn %f %f %f", &p.x, &p.y, &p.z);
-                }
-                v.x = p.x * s - p.z * c;
-                v.y = p.y;
-                v.z = p.x * c + p.z * s;
-                if (sbuf[1] == ' ') {
-                    sprintf(buffer, "v %f %f %f\n", v.x, v.y, v.z);
-                } else {
-                    sprintf(buffer, "vn %f %f %f\n", v.x, v.y, v.z);
-                }
-                model.emplace_back(buffer);
-            } else {
-                model.push_back(sbuf);
-            }
-        }
-        fclose(file);
-        //write to a temporary file and rename it, so a failure cannot leave half a model
-        std::string temp = output + ".tmp";
-        file = fopen(temp.c_str(), "w");
-        bool ok = file != nullptr;
-        for (std::string& s : model) {
-            if (ok && (fputs(s.c_str(), file) < 0))
-                ok = false;
-        }
-        if (file && (fclose(file) != 0))
-            ok = false;
-        if (!ok || (rename(temp.c_str(), output.c_str()) != 0)) {
-            Errors::Report("texturize: writing the model failed", errno);
-            remove(temp.c_str());
+            TextureOptions options = textureOptions_;
+            options.poisson = poisson;
+            ok = oc::Texturize(reconstruction.dataset, input, output, options,
+                               [this](const std::string& text) { reconstruction.SetProgress(text); });
         }
         LOGI("Texturize: done (%s)", ok ? "ok" : "failed");
-
         reconstruction.render_mutex_.unlock();
         reconstruction.binder_.Release();
         return ok;
@@ -1074,9 +981,9 @@ extern "C" {
 JNIEXPORT jboolean JNICALL
 Java_com_lvonasek_arcore3dscanner_main_JNI_onARServiceConnected(JNIEnv* env, jclass, jobject context,
         jdouble res, jdouble dmin, jdouble dmax, jint noise, jboolean holesFilling, jboolean poseCorr,
-        jboolean distortion, jboolean offset, jboolean flashlight, jint mode, jboolean clearing, jbyteArray dataset) {
+        jboolean offset, jboolean flashlight, jint mode, jboolean clearing, jbyteArray dataset) {
     return app.OnARServiceConnected(env, context, res, dmin, dmax, noise, holesFilling, poseCorr,
-                                    distortion, offset, flashlight, mode, clearing, jbyteArray2string(env, dataset));
+                                    offset, flashlight, mode, clearing, jbyteArray2string(env, dataset));
 }
 
 JNIEXPORT void JNICALL
@@ -1148,8 +1055,8 @@ Java_com_lvonasek_arcore3dscanner_main_JNI_setTextureParams(JNIEnv*, jclass, jin
 }
 
 JNIEXPORT jboolean JNICALL
-Java_com_lvonasek_arcore3dscanner_main_JNI_texturize(JNIEnv* env, jclass, jbyteArray input, jbyteArray output, jboolean poisson, jboolean twoPass) {
-  return (jboolean) app.Texturize(jbyteArray2string(env, input), jbyteArray2string(env, output), poisson, twoPass);
+Java_com_lvonasek_arcore3dscanner_main_JNI_texturize(JNIEnv* env, jclass, jbyteArray input, jbyteArray output, jboolean poisson) {
+  return (jboolean) app.Texturize(jbyteArray2string(env, input), jbyteArray2string(env, output), poisson);
 }
 
 JNIEXPORT void JNICALL

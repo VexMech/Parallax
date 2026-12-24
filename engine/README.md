@@ -4,7 +4,7 @@ Parallax's own 3D reconstruction engine: depth and colour frames in, a coloured 
 It is one small C++17 library for both uses, the live preview (4 cm voxels) and the finer rebuild after
 the scan (2 cm). It replaces Google's closed Tango3DR library.
 
-**Status:** it does the live scan and makes the final model after it. Only the textures still use Tango3DR.
+**Status:** it does the live scan, makes the final model after it and puts the photos on it. The app calls no Tango3DR function any more.
 Measured results: [docs/engine_own/RESULTS.md](../docs/engine_own/RESULTS.md).
 
 ## Use
@@ -55,10 +55,29 @@ while finished meshes are swapped in.
 2. Align every frame's depth to that model (`AlignToModel`) and fuse again. ARCore's depth is often a few
    centimetres off from one frame to the next, as a whole; this takes most of that out.
 3. With AI depth on, its points go into the same second pass with less weight.
-4. Leave out loose pieces under 0.02 m2, then Tango3DR puts the textures on.
+4. Leave out loose pieces under 0.02 m2, then put the photos on (next section).
 
 `Settings::sure_depth = 1` makes depth beyond 1 m count less, the further the less. If the rebuild fails, the
 model of the live scan is used, so a scan is never lost.
+
+## In the app: the photos on the model
+
+`common/postproc/texturize.cc` reads the model, the poses and the photos, calls `MakeTextures` (`texture.h`) and writes
+the OBJ, its MTL and its PNG pages. Photos are read one at a time; only small brightness pictures of all of them are kept,
+and only during step 1.
+
+1. **Move the photos into place** (`photo_align.cc`). ARCore's poses are often a few pixels off. Each photo is moved, turned
+   and slightly bent until it agrees with the others on the model.
+2. **Look.** For every triangle, find the photos that really see it (nothing of the model in front), and rate them: near,
+   straight on, sharp, away from edges of things in front, and showing the same colour as most others.
+3. **Even out the brightness** of the photos: one factor per photo and colour (`View::gain` can give a known one).
+4. **Choose** one photo per triangle, so that good photos win and seams stay short.
+5. **Hide the seams**: small colour corrections that fade out over each piece, and a short blend between both photos.
+6. **Pack** the pieces onto the pages (`atlas.cc`), with the finest pixels that fit (0.5 mm at best), and paint them from the
+   full photos, one photo at a time.
+7. Triangles that no photo sees get the colours around them, or become transparent if the surface was invented (Poisson).
+
+`Simplify` (`simplify.cc`) removes triangles where the surface is flattest (quadric error).
 
 ## How it works
 
@@ -81,9 +100,14 @@ at 2 cm voxels and 9 to 14 cm at 4 cm. The fixes tried cost detail everywhere el
 | `mesh.cc`, `mc_table.h` | meshing |
 | `align.cc` | drawing the model's depth, and aligning a frame's depth to it |
 | `live.h`, `live.cc` | the live scan: drawing pieces, looking back, Undo, Clear |
+| `texture.h`, `texture.cc` | the photos on a finished mesh |
+| `photo_align.cc` | moving the photos into place |
+| `atlas.cc` | packing pieces onto pages |
+| `simplify.cc` | fewer triangles, joining equal corners, normals |
+| `texture_file.cc` | writing OBJ and MTL |
 | `depth_points.cc` | points of a depth image back into that image |
 | `block.h` | storage of one block (internal) |
-| `tests/engine_test.cc` | tests on synthetic scenes |
+| `tests/engine_test.cc`, `tests/texture_test.cc` | tests on synthetic scenes |
 
 The only dependency is GLM, already in `third_party/`. No Eigen, OpenCV, TBB or OpenMP.
 
@@ -96,6 +120,11 @@ powershell -ExecutionPolicy Bypass -File engine\build.ps1
 This builds with Visual Studio's tools into `build\engine` and runs the tests. If the packages of
 [tools/engine_eval](../tools/engine_eval/README.md) are installed, it also builds the dataset replay.
 GitHub runs the same tests on Linux (`.github/workflows/engine.yml`).
+
+On a phone or emulator, for example for the test with a full storage, which Windows can't run: build `tests/engine_test.cc` or
+`tests/texture_test.cc` with all `engine/*.cc` and the NDK's `clang++ -O2 -std=c++17 -static-libstdc++ -Iengine -Ithird_party/glm`,
+push it to `/data/local/tmp` and start it there with `TMPDIR=/data/local/tmp`.
+
 Phone timing: `tools\engine_eval\android\run_parallax.ps1`.
 
 ## Origin and licence
@@ -119,6 +148,5 @@ Changed on purpose:
 
 1. **Done: the model after the scan**, see above.
 2. **Done: the live scan**, see above. Still to do on a phone: measure the frame rate, then decide between 4, 3 and 2 cm.
-3. **Texturing.** Tango3DR still makes the textures. Write our own, starting from the Apache-2.0 texturer
-   of the CalculatedCausality fork, which works on any mesh plus the dataset's pictures.
-4. **Remove Tango3DR** once nothing calls it.
+3. **Done: the textures**, see above. Still to do on a phone: measure time and memory.
+4. **Remove Tango3DR.** Nothing calls it any more; only the library and its build entries are left.

@@ -37,7 +37,6 @@
     <string name="upload_size_is">La dimensione totale da caricare è</string>
 
     <!-- Settings !-->
-    <string name="analyse_summary">Analizzare le foto prima del texturing e assicurarsi che vengano usate solo foto buone.</string>
     <string name="privacy_policy">Politica sulla privacy</string>
     <string name="sensor_usage">Utilizzo dei sensori</string>
     <string name="scan_postprocess">Postprocesso di scansione</string>

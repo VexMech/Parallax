@@ -75,7 +75,8 @@ Mesh Simplify(const Mesh& mesh, float factor);
 void MakeNormals(Mesh& mesh);
 
 // Joins vertices at exactly the same place and drops triangles without area and vertices without triangles.
-Mesh Weld(const std::vector<glm::vec3>& corners);  // three per triangle
+// Three corners per triangle; their normals, if there are any for all of them, are kept.
+Mesh Weld(const std::vector<glm::vec3>& corners, const std::vector<glm::vec3>& normals = {});
 
 // The name of page `page` of the model `path` ("a/b.obj": "b_0.png"). Writing the pages is up to the caller.
 std::string PageName(const std::string& path, int page);

@@ -547,8 +547,7 @@ namespace oc {
     //
     // ow x oh is the output size, 1080 x 1920 from ARCoreService (the old "fullHD" frame).
     // Several consumers assume integer multiples of 360 x 640: reconstr.cc takes 1/3 for
-    // the live colour (width > 1000), postproc/texturize.cc downscales by width / 360 to
-    // 360 x 640, app.cc by width / 360 for pose correction. On the S20 FE the display crop
+    // the live colour (width > 1000), app.cc by width / 360 for pose correction. On the S20 FE the display crop
     // of the 1920 x 1080 CPU image is 897 x 1920 px, so x is upsampled 1.2x, y is 1:1.
     Image* ARCore::GetCameraImage(int ow, int oh) {
         if (!use_cpu_image_ || face_mode_ || !ar_session_ || !ar_frame_)

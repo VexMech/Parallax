@@ -8,7 +8,6 @@ find_library(X11-lib X11)
 
 include_directories(
     ../common
-    ../third_party/tango_3d_reconstruction/include
 )
 
 add_executable(

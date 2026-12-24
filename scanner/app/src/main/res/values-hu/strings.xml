@@ -37,7 +37,6 @@
     <string name="upload_size_is">A feltöltendő teljes méret</string>
 
     <!-- Settings !-->
-    <string name="analyse_summary">Textúrázás előtt elemezze a fényképeket, és biztosítsa, hogy csak jó fényképeket használjon.</string>
     <string name="privacy_policy">Adatvédelmi szabályzat</string>
     <string name="sensor_usage">Az érzékelők használata</string>
     <string name="scan_postprocess">Beolvasás utófeldolgozás</string>

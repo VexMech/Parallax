@@ -171,7 +171,6 @@ public class Main extends AbstractActivity implements View.OnClickListener,
     mAnchors      = pref.getBoolean(getString(R.string.pref_anchor), false);
     int noise     = Integer.parseInt(pref.getString(getString(R.string.pref_noise), "9"));
     boolean clear = pref.getBoolean(getString(R.string.pref_clear), true);
-    boolean disto = false;
     boolean poses = pref.getBoolean(getString(R.string.pref_slow), false);
     boolean offst = pref.getBoolean(getString(R.string.pref_offset), true) && !poses;
     boolean holes = mode == 3; // HUAWEI_SFM
@@ -206,7 +205,7 @@ public class Main extends AbstractActivity implements View.OnClickListener,
 
     JNI.motionTrackingMessages = !isFaceModeOn(this);
     setTextureParams(pref);
-    if (!JNI.onARServiceConnected(this, res, dmin, dmax, noise, holes, poses, disto, offst,
+    if (!JNI.onARServiceConnected(this, res, dmin, dmax, noise, holes, poses, offst,
                               flash, mode, clear, getTempPath().getAbsolutePath().getBytes())) {
       showAndroidBugDialog();
       return;
@@ -252,12 +251,11 @@ public class Main extends AbstractActivity implements View.OnClickListener,
     int noise = Integer.parseInt(pref.getString(getString(R.string.pref_noise), "9"));
     double limit = Integer.parseInt(pref.getString(getString(R.string.pref_limit), "4"));
     boolean clear = pref.getBoolean(getString(R.string.pref_clear), true);
-    boolean twoPass = pref.getBoolean(getString(R.string.pref_subset), false);
     boolean poisson = pref.getBoolean(getString(R.string.pref_poisson), false);
     String mode = frames.equals(mScan) ? "" : pref.getString(getString(R.string.pref_mode), "");
     JNI.setDebugFailures(getDebugFailures().getBytes());
     setTextureParams(pref);
-    JNI.onARServiceConnected(this, mRes, 0.01, limit, noise, false, false, false, false,
+    JNI.onARServiceConnected(this, mRes, 0.01, limit, noise, false, false, false,
                              false, -1, clear, frames.getAbsolutePath().getBytes());
     Service.process(getString(R.string.postprocessing), this, mScan, () -> {
       mGLView.stop();
@@ -285,7 +283,7 @@ public class Main extends AbstractActivity implements View.OnClickListener,
             IO.deleteRecursive(mesh);
         }
         boolean textured = (attempt < 3) && mesh.exists() &&
-                JNI.texturize(mesh.getAbsolutePath().getBytes(), model.getAbsolutePath().getBytes(), poisson, twoPass);
+                JNI.texturize(mesh.getAbsolutePath().getBytes(), model.getAbsolutePath().getBytes(), poisson);
         if (!textured)
           model = mesh;
         complete = rebuilt && textured;

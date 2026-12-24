@@ -37,7 +37,6 @@
     <string name="upload_size_is">Celková velikost k nahrání je</string>
 
     <!-- Settings !-->
-    <string name="analyse_summary">Před texturováním analyzujte fotografie a zajistěte, aby byly použity pouze kvalitní fotografie.</string>
     <string name="privacy_policy">Zásady ochrany soukromí</string>
     <string name="sensor_usage">Použití senzorů</string>
     <string name="scan_postprocess">Postproces skenování</string>

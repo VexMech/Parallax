@@ -17,7 +17,12 @@ Android app: nothing in `scanner/` or `common/` is built or changed. Results and
 | `metrics.py` | mesh_stats + compare_meshes numbers, plane noise, flat-surface holes, desk-edge bevel |
 | `holes.py` | length of the open edges of models, and how much of it is small holes |
 | `live_mesh.py` | the mesh on the screen at the end of a live scan, from the dataset's `.bin` files (Tango3DR's or ours) |
-| `texture_detail.py` | contrast and placement of a texture's fine detail, against the photos |
+| `src/eval_texture.cc` | the app's texturing (`engine/texture.h`) on a dataset and a mesh: `--dataset DIR --mesh IN.obj --out OUT.obj`. Built by `engine/build.ps1` |
+| `texture_detail.py` | contrast and placement of a texture's fine detail, against the photos (its "corr" is only fair for textures that keep the photos where ARCore put them) |
+| `texture_match.py` | how well small parts of textured models match the photos, wherever they moved by a few pixels |
+| `seams.py` | colour steps at the seams of a texture, compared with steps elsewhere |
+| `texture_view.py` | a photo next to textured models seen from the same place |
+| `textured_obj.py` | reads a textured OBJ (for the four scripts above) |
 | `render.py` | offscreen side-by-side renders (shaded geometry + colour) from a dataset camera pose |
 | `run_all.py` | the quality runs and their metrics: `--set sweep` (fork weight threshold) and `--set main` (equal-band matrix) |
 | `android/run_parallax.ps1` | builds `eval_parallax` for arm64, times it on a phone in `/data/local/tmp/parallax_engine` and removes it again |

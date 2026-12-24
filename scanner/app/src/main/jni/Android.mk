@@ -23,8 +23,8 @@ LOCAL_SRC_FILES := ../../../../../common/arcore/arcore.cc \
                    ../../../../../common/arcore/camera.cc \
                    ../../../../../common/arcore/service.cc \
                    ../../../../../common/data/dataset.cc \
-                   ../../../../../common/data/depthmap.cc \
                    ../../../../../common/data/file3d.cc \
+                   ../../../../../common/data/frames.cc \
                    ../../../../../common/data/image.cc \
                    ../../../../../common/data/mesh.cc \
                    ../../../../../common/editor/effector.cc \
@@ -49,15 +49,19 @@ LOCAL_SRC_FILES := ../../../../../common/arcore/arcore.cc \
                    ../../../../../common/postproc/rebuild_jni.cc \
                    ../../../../../common/postproc/texturize.cc \
                    ../../../../../common/tango/retango.cc \
-                   ../../../../../common/tango/texturize.cc \
                    ../../../../../common/thread/reconstr.cc \
                    ../../../../../common/thread/scene.cc \
                    ../../../../../common/thread/worker.cc \
                    ../../../../../engine/align.cc \
+                   ../../../../../engine/atlas.cc \
                    ../../../../../engine/depth_points.cc \
                    ../../../../../engine/engine.cc \
                    ../../../../../engine/live.cc \
                    ../../../../../engine/mesh.cc \
+                   ../../../../../engine/photo_align.cc \
+                   ../../../../../engine/simplify.cc \
+                   ../../../../../engine/texture.cc \
+                   ../../../../../engine/texture_file.cc \
                    app.cc \
                    renderer.cc
 

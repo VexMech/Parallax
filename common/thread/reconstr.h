@@ -6,10 +6,10 @@
 #include <mutex>
 
 #include <data/dataset.h>
+#include <data/frames.h>
 #include <editor/selector.h>
 #include <live.h>
 #include <tango/retango.h>
-#include <tango/texturize.h>
 #include <thread/errors.h>
 #include <thread/scene.h>
 #include <thread/worker.h>
@@ -45,9 +45,11 @@ namespace oc {
         double GetAccuracy(std::vector<cv::DMatch>& matches, Reconstruction::CVDescription& a, Reconstruction::CVDescription& b);
         /** The live mesh as a model, one part for each piece. Call with render_mutex_ taken. */
         std::vector<Mesh> ExportScan();
-        Tango3DR_CameraCalibration GetCalibration();
+        /** The camera of the frame_* fields. */
+        parallax::Camera GetCamera();
         std::string GetEvent();
-        bool InitTexturing(std::string input, bool fast);
+        /** What long work after the scan (or Undo) is doing now, "" for nothing; from any thread. */
+        void SetProgress(std::string value);
         /** Shows the scan as it was that many frames earlier (negative) or later. */
         void PreviewChange(int frames);
         void RenderGL(glm::mat4 matrix);
@@ -55,7 +57,7 @@ namespace oc {
          *  its FBO cannot be made; pose correction is then turned off. */
         bool EnsurePoseRenderer(int w, int h);
         void Setup(double res, double dmin, double dmax, int noise, bool holesFilling,
-                   bool poseCorrection, bool distortion, bool clearing, std::string dataset_path);
+                   bool poseCorrection, bool clearing, std::string dataset_path);
         void SetPhotoMode(bool on);
         /** Runs one frame job on the worker. Call with binder_ taken; the job gives
          *  it back when it ends (or Start does, if the frame has to be dropped). */
@@ -75,16 +77,17 @@ namespace oc {
         Retango depth;
         Scene scene;
         std::unique_ptr<parallax::LiveScan> scan;   // never null; what needs which lock: live.h
-        TangoTexturize texturize;
+        ScanFrames frames;
         //synchronisation
         // binder_: the right to use the frame_* fields, the scan's voxel map and the
         // dataset. Taken by the GL thread for a frame and given back by the worker
         // (see FrameToken); everybody else takes and gives it back on one thread.
-        // Lock order: binder_, then render_mutex_, then event_mutex_ (then
-        // texturize.event_mutex, a leaf lock inside TangoTexturize::GetEvent/SetEvent).
+        // Lock order: binder_, then render_mutex_, then event_mutex_, then
+        // progress_mutex_ (guards progress_ only).
         FrameToken binder_;
         std::mutex render_mutex_;
         std::mutex event_mutex_;
+        std::mutex progress_mutex_;
         // One persistent reconstruction thread; binder_ keeps it to one frame job at a time.
         // Never deleted (see Worker).
         Worker* worker_;
@@ -103,6 +106,7 @@ namespace oc {
         bool t3dr_is_running_;
         //tracking
         std::string event_;
+        std::string progress_;
         std::atomic<bool> jumped;
         std::atomic<bool> paused;
         std::atomic<bool> tracked;

@@ -7,6 +7,7 @@
 #include <editor/effector.h>
 #include <editor/selector.h>
 #include <gl/blockbuffers.h>
+#include <postproc/texturize.h>
 #include <thread/reconstr.h>
 
 namespace oc {
@@ -20,7 +21,7 @@ namespace oc {
         App();
         bool OnARServiceConnected(JNIEnv *env, jobject context, double res, double dmin,
                                   double dmax, int noise, bool holesFilling, bool poseCorrection,
-                                  bool distortion, bool offset, bool flashlight, int mode,
+                                  bool offset, bool flashlight, int mode,
                                   bool clearing, std::string dataset);
         void OnSurfaceChanged(int width, int height, bool fullhd);
         bool OnDrawFrame(bool facemode, float compassYaw, int viewmode, bool anchors, bool grid, bool smooth);
@@ -40,7 +41,7 @@ namespace oc {
         void SetTextureParams(int detail, int res, int count);
         /** Textures `input` into `output`. False (error reported via Errors) when there is
          *  no textured output; the input model is left as it was. */
-        bool Texturize(std::string input, std::string output, bool poisson, bool twoPass);
+        bool Texturize(std::string input, std::string output, bool poisson);
         /** Debug builds: failures to force for tests (debug.scanner.fail, see Main). */
         void SetDebugFailures(const std::string& value);
         bool DebugFailure(const char* what);
@@ -71,6 +72,7 @@ namespace oc {
         void RectSelection(float x1, float y1, float x2, float y2, bool invert);
 
     private:
+        TextureOptions textureOptions_;
         void CapturePendingFrame();
         void DropPendingFrame();
         void LogDrawStats(const struct timespec& t0);

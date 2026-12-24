@@ -80,7 +80,7 @@ namespace oc {
                 std::ostringstream event;
                 if (ai) event << "AIDEPTH " << i + 1 << "/" << count;
                 else event << "CONVERT " << count + i + 1 << "/" << 2 * count;
-                r->texturize.SetEvent(event.str());
+                r->SetProgress(event.str());
                 const int around = ai ? kNeighbours : 0;
                 while (!window.empty() && (window.begin()->first < i - around))
                     window.erase(window.begin());
@@ -116,7 +116,7 @@ namespace oc {
             Reconstruction* r;
             ~Release() {
                 ai_state = AI_IDLE;
-                r->texturize.SetEvent("");
+                r->SetProgress("");
                 r->binder_.Release();
             }
         } release{r};
@@ -140,7 +140,7 @@ namespace oc {
             for (int i = 0; i < count; i++) {
                 std::ostringstream event;
                 event << "CONVERT " << i + 1 << "/" << (options.ai ? count : 2 * count);
-                r->texturize.SetEvent(event.str());
+                r->SetProgress(event.str());
                 const Frame frame = Load(dataset, i, state);
                 if (frame.ok) engine.Integrate(frame.depth, parallax::ColourImage(), frame.ai.pose);
             }
@@ -158,7 +158,7 @@ namespace oc {
             //from here on Back does not skip the AI depth any more; if it just did, it counts
             if (options.ai && !ai_state.compare_exchange_strong(running, AI_IDLE)) with_ai = false;
             ai_state = AI_IDLE;
-            r->texturize.SetEvent("");   // no "AI depth" and nothing to skip any more
+            r->SetProgress("");   // no "AI depth" and nothing to skip any more
             if (!with_ai) {
                 engine.Clear();
                 FuseAligned(r, model, count, width, height, state, nullptr, engine);

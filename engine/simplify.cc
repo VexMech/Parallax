@@ -60,7 +60,7 @@ void MakeNormals(Mesh& mesh) {
     }
 }
 
-Mesh Weld(const std::vector<glm::vec3>& corners) {
+Mesh Weld(const std::vector<glm::vec3>& corners, const std::vector<glm::vec3>& normals) {
     struct Hash {
         size_t operator()(const glm::vec3& v) const {
             uint32_t bits[3];
@@ -82,6 +82,16 @@ Mesh Weld(const std::vector<glm::vec3>& corners) {
         mesh.triangles.emplace_back(vertex(a), vertex(b), vertex(c));
     }
     MakeNormals(mesh);
+    if (normals.size() != corners.size()) return mesh;
+    std::vector<glm::vec3> sum(mesh.vertices.size(), glm::vec3(0));
+    for (size_t i = 0; i < corners.size(); ++i) {
+        const auto it = known.find(corners[i] + 0.0f);
+        if (it != known.end()) sum[it->second] += normals[i];
+    }
+    for (size_t i = 0; i < sum.size(); ++i) {
+        const float length = glm::length(sum[i]);
+        if (length > 0 && std::isfinite(length)) mesh.normals[i] = sum[i] / length;
+    }
     return mesh;
 }
 
