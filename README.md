@@ -126,13 +126,12 @@ for the licences of bundled third-party code.
 **Closed-source libraries.** The app links a few libraries that are distributed as binaries only:
 
 - Google ARCore
-- Google Tango3D Reconstruction (Tango3DR)
 - Huawei AR Engine
 
-Tango3DR comes from Google's archived Tango SDK. Parallax does not call it any more: the scan, the
-model and its textures are made by its own [engine](engine/README.md). The library is still in the build and will be removed. Its source code is not available, so it can't be rebuilt
-or changed; the build only fixes its symbol table so that it links (see `scanner/app/build.gradle`).
 [third_party/README.md](third_party/README.md) lists these libraries and their licences.
+
+The scan, the model and its textures are made by Parallax's own [engine](engine/README.md). It replaced
+Google's closed Tango 3D Reconstruction library (Tango3DR), which the original app used; Parallax no longer includes it.
 
 The AI-depth model, Depth Anything V2 Small, is Apache-2.0 (Lihe Yang et al.). It is not in this
 repository or in the APK. It is published as a release asset of this repository.

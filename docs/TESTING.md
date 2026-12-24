@@ -25,8 +25,8 @@ Outputs (`arm64-v8a` only):
 
 | APK | Signed with | Size |
 |---|---|---|
-| `scanner\app\build\outputs\apk\debug\app-debug.apk` | local debug key | about 48 MB |
-| `scanner\app\build\outputs\apk\release\app-release.apk` | release key if configured, otherwise the local debug key | about 33 MB (R8 + resource shrinking) |
+| `scanner\app\build\outputs\apk\debug\app-debug.apk` | local debug key | about 30 MB |
+| `scanner\app\build\outputs\apk\release\app-release.apk` | release key if configured, otherwise the local debug key | about 24 MB (R8 + resource shrinking) |
 
 Build details worth knowing:
 
@@ -36,10 +36,6 @@ Build details worth knowing:
   `tools\build.ps1 -Tasks "clean assembleDebug" -GradleArgs "--no-watch-fs"`. The script may also not
   return after "BUILD SUCCESSFUL" (the daemon holds the output pipe); the log file is complete.
 
-- The 2018 `libtango_3d_reconstruction.so` is rejected by the lld in NDK r26+ ("invalid local symbol
-  '_edata' in global part of symbol table"). The Gradle task `fixTango3drSymtab` writes a copy to
-  `scanner/app/build/tango3dr/` whose `.dynsym` section header has `sh_info` 10 instead of 3; nothing
-  else differs, and section headers are not used at runtime. ndk-build links and packages that copy.
 - `extractNativeLibraries` copies `libarcore_sdk_c.so` / `libarcore_sdk_jni.so` from the ARCore AAR
   into `arcore/jni/` before ndk-build. The committed copies are identical (ARCore 1.57.0), so a build
   leaves the tree clean.
@@ -55,7 +51,7 @@ python tools\check_16kb.py scanner\app\build\outputs\apk\debug\app-debug.apk
 `PT_LOAD` `p_align` to be a multiple of 16384 and `p_offset == p_vaddr (mod 16384)`; for an APK it also
 requires each stored `.so` to start at a 16 KB zip offset. When it finds an NDK (via `ANDROID_HOME`) it
 cross-checks the alignments with `llvm-readelf -lW`. Exit code 1 on any failure. Current result,
-debug and release: 9/9 pass (our libs, `libc++_shared.so` and ARCore 1.57 at 0x4000; Tango3DR,
+debug and release: 10/10 pass (our libs, LiteRT, `libc++_shared.so` and ARCore 1.57 at 0x4000;
 AR Engine and GVR at 0x10000).
 
 ### Release build and signing
@@ -323,7 +319,7 @@ Status on 2026-12-04 (Windows 11, i5-11400F):
 - **Build:** debug and release APKs build with `tools\build.ps1`; 16 KB check 9/9 on both;
   `lintDebug` 0 errors.
 - **Emulator smoke test: not run.** The user paused it.
-- **ARM-only native code:** `libtango_3d_reconstruction.so` (closed source), the prebuilt OpenCV `.a`
+- **ARM-only native code:** the prebuilt OpenCV `.a`
   files and Huawei AR Engine exist only for `arm64-v8a`/`armeabi-v7a`, and the ARCore emulator APK ships
   only `x86`/`x86_64` `libarcore_c.so`. Expect ARCore session creation to fail in the x86_64 emulator
   even if the app launches; use the emulator for UI, file and sideload flows, and a real phone for
@@ -1020,7 +1016,7 @@ the live colours, and saving with a failed rebuild (`debug.scanner.fail rebuild`
 
 ### Our own textures (branch `claude/angry-shamir-dd72b4`, 2026-12-23)
 
-`common/postproc/texturize.cc` with `engine/texture.h` puts the photos on the model. Tango3DR is not called any more. It needs no graphics context, so it
+`common/postproc/texturize.cc` with `engine/texture.h` puts the photos on the model. Tango3DR is not called any more, and since 2026-12-24 it is not in the app either. The new code needs no graphics context, so it
 also runs in the emulator. Numbers and pictures: [engine_own/RESULTS.md](engine_own/RESULTS.md).
 
 - **PC:** `engine\build.ps1` runs `texture_test`: hidden, unseen and broken photos, different exposure, wrong places, pieces that must not overlap on

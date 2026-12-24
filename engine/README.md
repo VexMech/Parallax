@@ -4,7 +4,7 @@ Parallax's own 3D reconstruction engine: depth and colour frames in, a coloured 
 It is one small C++17 library for both uses, the live preview (4 cm voxels) and the finer rebuild after
 the scan (2 cm). It replaces Google's closed Tango3DR library.
 
-**Status:** it does the live scan, makes the final model after it and puts the photos on it. The app calls no Tango3DR function any more.
+**Status:** it does the live scan, makes the final model after it and puts the photos on it. The app no longer includes Tango3DR.
 Measured results: [docs/engine_own/RESULTS.md](../docs/engine_own/RESULTS.md).
 
 ## Use
@@ -153,4 +153,4 @@ Changed on purpose:
 1. **Done: the model after the scan**, see above.
 2. **Done: the live scan**, see above. 29 fps in the app on the phone at 4 cm. Still open: 3 and 2 cm in the app.
 3. **Done: the textures**, see above. Time and memory on the phone: [results](../docs/engine_own/RESULTS.md). Still to do: a whole scan in the app with them.
-4. **Remove Tango3DR.** Nothing calls it any more; only the library and its build entries are left.
+4. **Done: Tango3DR removed**, the library and its build entries.

@@ -5,7 +5,7 @@ PROJECT_ROOT:= $(call my-dir)/../../../../..
 include $(CLEAR_VARS)
 LOCAL_MODULE           := lib3dscanner
 LOCAL_CFLAGS           := -DCERES_FOUND=1
-LOCAL_SHARED_LIBRARIES := arcore arengine opencv_imgcodecs opencv_features2d opencv_core tango_3d_reconstruction
+LOCAL_SHARED_LIBRARIES := arcore arengine opencv_imgcodecs opencv_features2d opencv_core
 LOCAL_STATIC_LIBRARIES := jpeg-turbo png poisson
 
 LOCAL_C_INCLUDES := \
@@ -79,4 +79,3 @@ $(call import-module,libjpeg-turbo)
 $(call import-module,libpng)
 $(call import-module,opencv)
 $(call import-module,poisson)
-$(call import-module,tango_3d_reconstruction)
