@@ -1094,46 +1094,77 @@ needs sideways motion for depth; turning on the spot gives none. Held still: no 
 
 - Scan 1 by hand (84 s), replayed from its log: shown 3 times, 5.5 s in total; at the ceiling 1.5 s before the depth came back by itself.
 - The wait at the end of scan 2 (31 s): only during the one real turn (65 to 75°/s), nothing while the phone was held still.
+- Held still after such a turn: the message goes away after about 3 seconds.
 - Limit: a turn slower than 5°/s counts as holding still.
 
-**Going on by itself** (`engine/position.h`): if the scan was recording when the tracking was lost, the position jumped or the app went to the
-background, it stops and waits. It records again once the tracking is steady and the last 8 depth images together fit to the scan:
+**Going on by itself** (`engine/position.h`: is the position right? `common/thread/recording.h`: record, wait or pause?): if the scan was recording
+when the tracking was lost, the position jumped or the app went to the background, it stops and waits. It records again once the tracking is steady
+and the last 8 depth images together fit to the scan:
 
 - at least 30 % of their points lie where the scan already has something, and 75 % of those lie on its surfaces (within 9 cm; 6 cm with 2 cm voxels);
-- the best of 32 other positions around (20 cm away, or turned by 10°) reaches at most 85 % of that. So a bare wall or floor alone never counts.
+- the best of 32 positions around (20 cm away, or turned by 10°) reaches at most 82 % of that. So a bare wall or floor alone never counts;
+- the points lie clearly closer to the surfaces (at most 86 % of the distance) than from 12 near positions: 10 cm to every side, or turned by 6°
+  around the middle of what the camera sees.
 
-Not sure after 3 seconds: "Point at something already scanned and move sideways, or press record to continue." Nothing is fused while it waits. The
-record button works all the time. Pausing by hand, Undo, Save, Clear, Back and photo mode end the wait. Only with ARCore's depth: with Huawei AR
-Engine the scan stays paused as before. Face scans are not changed.
+What the user sees:
 
-On the stored scans (`scan_rules_test`, private, not in git):
+- Not sure after 3 seconds: "Point at something already scanned and move sideways, or press record to continue." Nothing is fused while it waits.
+- The record button works all the time. A tap within 0.4 s after the icon changed by itself does what the icon before stood for.
+- Pausing by hand, Undo, Save, Clear, Back and photo mode end the wait.
+- Lost while paused by hand or in photo mode: "Check that the scan is still in its place, then press record or capture." It goes away once the
+  position is proven, but the scan never starts by itself then.
+- Without ARCore's Depth API (also Huawei AR Engine) nothing can be checked: only a jump stops the scan, with the same message, as before.
+- Face scans are not changed.
 
-| | 2 cm voxels | 4 cm | 8 cm |
-|---|---|---|---|
-| 3 real breaks of the scans by hand: sure after | 14, 8, 8 images | 14, 8, 12 images | 16 images, never, never |
-| wrong positions accepted (20 to 50 cm, 10 to 20°, no overlap) | 0 of 258 | 0 of 258 | 0 of 258 |
-| time for one depth image on the PC | 1.3 to 3.7 ms | 1.2 to 2.1 ms | 0.9 to 1.6 ms |
+On the stored scans (`scan_rules_test`, private, not in git), at 13 places for 2 and 4 cm voxels. The limits were chosen with 23 other places and
+other directions of the same three scans, so other rooms are still untested. Wrong positions had 40 depth images to be accepted (about 5 s), the
+right one 80:
 
-8 images are about 1 second while the phone moves. The check runs on the worker instead of the fusing, not on the drawing thread.
+| wrong by | accepted, 2 cm voxels | 4 cm |
+|---|---|---|
+| 5 cm | 1 of 156 | 0 of 156 |
+| 8, 10, 12 cm (level, 12 directions) | 0 of 468 | 0 of 468 |
+| 15, 20, 25, 30 cm | 0 of 624 | 0 of 624 |
+| 20, 25, 30 cm along z | 0 of 39 | 0 of 39 |
+| 10, 20 cm up or down | 0 of 52 | 0 of 52 |
+| 3°, 5°, 8° around any axis | 0 of 234 | 0 of 234 |
+| 8 cm + 4°, 15 cm + 4°, 20 cm + 5°, 30 cm + 8° | 0 of 624 | 0 of 624 |
+
+| right position found | 2 cm voxels | 4 cm |
+|---|---|---|
+| all 13 places | 8 | 6 |
+| 3 real breaks of the scans by hand | 1 (15 images) | 1 (16 images) |
+
+With 8 cm voxels: 0 of 510 wrong ones accepted, and none of the 3 breaks found.
+
+In the search for the limits, with 80 images: 0 of 7176 from 15 cm on, 15 of 3220 at 8 to 12 cm (or 5°), 37 of 552 at 5 cm. So an error of 5 cm can still pass
+now and then.
+
+The check takes 2 to 6 ms for one depth image on the PC. It runs on the worker instead of the fusing, not on the drawing thread. 8 images are about
+1 second while the phone moves.
 
 Limits:
 
-- A position only a few centimetres wrong is accepted (3 cm: mostly).
-- Plain views, little overlap and mostly 8 cm voxels: not sure, press record.
+- It rather asks than being wrong: at about half of the places the right position is not proven within 10 s, and the user has to press record.
+- At the breaks not found, ARCore itself came back about 3 to 8 cm beside the scan (measured by aligning the images to the map). Pressing record there adds the walls with that shift: poses are
+  not corrected.
+- Plain views, little overlap and 8 cm voxels: mostly not sure.
 - A phone held still gets almost no depth images, so it has to move.
 - Rooms that look the same (two equal corners) can't be told apart.
 - Even a very short loss of tracking costs about a second of recording.
 
 **Still to do on the phone** (nothing of this ran on a phone yet; log tag of the check: `3DScanPosition`):
 
-1. Record, then turn on the spot at the ceiling: "Move sideways" comes. Move sideways: it goes away. Hold still: nothing comes.
-2. Record a corner with furniture, cover the camera for 3 s, uncover it, point at the same corner and move sideways: the button changes to
-   recording by itself within a few seconds, and no wall is doubled.
+1. Record, then turn on the spot at the ceiling: "Move sideways" comes. Move sideways: it goes away. Turn again and hold still: it goes away after
+   about 3 seconds.
+2. Record a corner with furniture from several sides, cover the camera for 3 s, uncover it, point at the same corner and move sideways. Either the
+   button changes to recording by itself, or the message comes. If it records by itself, no wall may be doubled.
 3. The same with Home and back.
 4. After covering the camera, point at something not scanned yet: the message comes after about 3 s, nothing is added. Press record: it records.
-5. Pause by hand, then cover the camera, or Home and back: it stays paused.
+5. Pause by hand, then cover the camera, or Home and back: it stays paused, and asks to check the place of the scan.
 6. While it waits: Undo (and cancel), Save (and cancel), Clear (and cancel): it stays paused. Then press record.
-7. Watch the frame rate while it waits: as smooth as while recording.
+7. Photo mode: take a photo, cover the camera while walking 1 m, uncover it: the message comes. Capture takes the next photo.
+8. Watch the frame rate while it waits: as smooth as while recording.
 
 ### Parallax: Settings → Import scans from another folder (review fixes, 2026-12-08)
 
