@@ -171,8 +171,9 @@ gone**: it compared the photos first and left out bad ones, which now always hap
 
 ## The live scan (what is on the screen while scanning)
 
-Since 2026-12-23 the live scan, Undo and Clear run on this engine. **Not measured on a phone in the
-app yet.** All numbers here are from the PC, with the app's settings (4 cm, 4 m, noise filter 9).
+Since 2026-12-23 the live scan, Undo and Clear run on this engine. In the app on the phone (S20 FE)
+it reached 29 fps at 4 cm (median, [TESTING.md](../TESTING.md), "With the phone in the hand"). The numbers here are from the PC unless they say
+otherwise, with the app's settings (4 cm, 4 m, noise filter 9).
 
 Both live meshes were made from the same frames: Tango3DR's was stored by the phone during the scan (`live_mesh.py`), ours comes from
 replaying the scan through the app's code (`eval_parallax --app 1`). Both have seen all the frames they are compared with.

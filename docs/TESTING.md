@@ -1025,7 +1025,8 @@ also runs in the emulator. Numbers and pictures: [engine_own/RESULTS.md](engine_
 
 - **PC:** `engine\build.ps1` runs `texture_test`: hidden, unseen and broken photos, different exposure, wrong places, pieces that must not overlap on
   a page, places on the pages, simplifying, seams, sharpness, large, thin and tiny triangles, a pattern that repeats, photos that
-  fade into each other, something only one photo shows, the files. Each of 13 faults planted in `texture.cc` (e.g. no fading, sampling half a pixel beside) makes it fail. One test alone: `texture_test.exe pack`, names in the file's `main`.
+  fade into each other, something only one photo shows, tiny pieces that
+  share a colour, many loose pieces, the files. Each of 19 faults planted in the code (e.g. no fading, sampling half a pixel beside) makes it fail. One test alone: `texture_test.exe pack`, names in the file's `main`.
 - **The app's code without the app:** `tools\live_check\run.ps1 ... -Results <folder>`, see above.
 - Log: `Texturize: <n> triangles, <n> of <n> photos, <n> pieces on <n> pages, <mm> per pixel, simplified <n>, <s>` (tag `arcore_app`).
 

@@ -74,12 +74,12 @@ and only during step 1.
 4. **Choose** one photo per triangle, so that good photos win and seams stay short.
 5. **Hide the seams**: small colour corrections that fade out over each piece, and a short blend between both photos.
 6. **Pack** the pieces onto the pages (`atlas.cc`), with the finest pixels that fit (0.5 mm at best), and paint them from the
-   full photos, one photo at a time. Tiny pieces, often tens of thousands, share cells of one colour. If the pixels still get over
+   full photos, one photo at a time. Tiny pieces, often tens of thousands, share cells of one colour (a coarser one if even those take too much room). If the pixels still get over
    5 mm because of the many pieces, the mesh is simplified and everything after step 1 is done again.
 7. Triangles that no photo sees get the colours around them, or become transparent after "Poisson", which invents surface to close holes.
 
 `Simplify` (`simplify.cc`) removes triangles where the surface is flattest (quadric error). Edges stay under 20 cm: often no photo shows all of a
-larger triangle, and it would stay without one.
+larger triangle, and it would stay without one. Small loose pieces shrink to 4 vertices but never vanish, and don't use up the share of the rest.
 
 If no photo gets onto the model, or its texture pixels are over 1 cm, the app keeps the scan as a dataset too.
 
@@ -151,6 +151,6 @@ Changed on purpose:
 ## Next parts
 
 1. **Done: the model after the scan**, see above.
-2. **Done: the live scan**, see above. Still to do on a phone: measure the frame rate, then decide between 4, 3 and 2 cm.
-3. **Done: the textures**, see above. Still to do on a phone: measure time and memory.
+2. **Done: the live scan**, see above. 29 fps in the app on the phone at 4 cm. Still open: 3 and 2 cm in the app.
+3. **Done: the textures**, see above. Time and memory on the phone: [results](../docs/engine_own/RESULTS.md). Still to do: a whole scan in the app with them.
 4. **Remove Tango3DR.** Nothing calls it any more; only the library and its build entries are left.
