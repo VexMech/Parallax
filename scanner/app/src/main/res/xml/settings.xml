@@ -120,7 +120,7 @@
                             android:title="@string/decimation" />
 
                         <ListPreference
-                            android:defaultValue="4"
+                            android:defaultValue="-1"
                             android:entries="@array/textures_names"
                             android:entryValues="@array/textures_values"
                             android:key="pref_textures"

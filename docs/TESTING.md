@@ -1066,6 +1066,10 @@ Old -> new, app settings, 4 pages of 2048 pixels, two scans at a time:
 - The book shelf (photo 468) agrees less with that photo, 0.46 -> 0.38: it was filmed only once, in a fast turn, so every photo of it is blurred, and the old texture was
   partly that very photo. What really spoils it is the evened-out brightness, which turns bright books white. That was so before too.
 
+**Up to 8 pages instead of 4** (same branch, own commit, PC only). `pref_textures` is now "Do not limit": one page per 512 MB of memory, 8 at most; the old default 4 is
+switched once. Blur of the posters 1.37 -> 1.12 mm, average pixel of the bedroom 2.25 -> 1.51 mm, bad places the same, memory 251 -> 312 MB, time 87 -> 93 s, PNG files 18 -> 35 MB.
+Viewer, editor, export and thumbnail have no limit of 4 in the code. **Not tested: loading 8 pages on the phone** (about 300 MB instead of 150 in the viewer, worked out, not measured).
+
 **Still to test on a phone:** a scan from start to saved model and "Export as 3D model" in the app itself, with the whole app's memory; one of our own textures in the
 viewer and the editor (the app can't read models that adb copied there); `.glb` export; time and memory of the new choice of photos.
 
