@@ -1087,6 +1087,54 @@ tracked again or Clear is tapped; the scan by hand with lost tracking should loo
 
 Logs, numbers and scripts: `scans/20261223_freezes/` (not in git).
 
+### "Move sideways", and going on after lost tracking (branch `claude/scan-hints-resume-f30947`, 2026-12-24)
+
+**Message "Move sideways"** (`common/arcore/guidance.h`): no new raw depth image for 0.6 s, and the camera turned by 5° since the last one. ARCore
+needs sideways motion for depth; turning on the spot gives none. Held still: no message. Every message stays for at least 1.5 s.
+
+- Scan 1 by hand (84 s), replayed from its log: shown 3 times, 5.5 s in total; at the ceiling 1.5 s before the depth came back by itself.
+- The wait at the end of scan 2 (31 s): only during the one real turn (65 to 75°/s), nothing while the phone was held still.
+- Limit: a turn slower than 5°/s counts as holding still.
+
+**Going on by itself** (`engine/position.h`): if the scan was recording when the tracking was lost, the position jumped or the app went to the
+background, it stops and waits. It records again once the tracking is steady and the last 8 depth images together fit to the scan:
+
+- at least 30 % of their points lie where the scan already has something, and 75 % of those lie on its surfaces (within 9 cm; 6 cm with 2 cm voxels);
+- the best of 32 other positions around (20 cm away, or turned by 10°) reaches at most 85 % of that. So a bare wall or floor alone never counts.
+
+Not sure after 3 seconds: "Point at something already scanned and move sideways, or press record to continue." Nothing is fused while it waits. The
+record button works all the time. Pausing by hand, Undo, Save, Clear, Back and photo mode end the wait. Only with ARCore's depth: with Huawei AR
+Engine the scan stays paused as before. Face scans are not changed.
+
+On the stored scans (`scan_rules_test`, private, not in git):
+
+| | 2 cm voxels | 4 cm | 8 cm |
+|---|---|---|---|
+| 3 real breaks of the scans by hand: sure after | 14, 8, 8 images | 14, 8, 12 images | 16 images, never, never |
+| wrong positions accepted (20 to 50 cm, 10 to 20°, no overlap) | 0 of 258 | 0 of 258 | 0 of 258 |
+| time for one depth image on the PC | 1.3 to 3.7 ms | 1.2 to 2.1 ms | 0.9 to 1.6 ms |
+
+8 images are about 1 second while the phone moves. The check runs on the worker instead of the fusing, not on the drawing thread.
+
+Limits:
+
+- A position only a few centimetres wrong is accepted (3 cm: mostly).
+- Plain views, little overlap and mostly 8 cm voxels: not sure, press record.
+- A phone held still gets almost no depth images, so it has to move.
+- Rooms that look the same (two equal corners) can't be told apart.
+- Even a very short loss of tracking costs about a second of recording.
+
+**Still to do on the phone** (nothing of this ran on a phone yet; log tag of the check: `3DScanPosition`):
+
+1. Record, then turn on the spot at the ceiling: "Move sideways" comes. Move sideways: it goes away. Hold still: nothing comes.
+2. Record a corner with furniture, cover the camera for 3 s, uncover it, point at the same corner and move sideways: the button changes to
+   recording by itself within a few seconds, and no wall is doubled.
+3. The same with Home and back.
+4. After covering the camera, point at something not scanned yet: the message comes after about 3 s, nothing is added. Press record: it records.
+5. Pause by hand, then cover the camera, or Home and back: it stays paused.
+6. While it waits: Undo (and cancel), Save (and cancel), Clear (and cancel): it stays paused. Then press record.
+7. Watch the frame rate while it waits: as smooth as while recording.
+
 ### Parallax: Settings → Import scans from another folder (review fixes, 2026-12-08)
 
 What is imported is decided in `ui/ScanImport.java` (no Android code), the copy runs in the foreground
