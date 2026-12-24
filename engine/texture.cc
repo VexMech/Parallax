@@ -703,7 +703,7 @@ void Texturer::PaintTriangle(uint32_t t, int view, const std::vector<glm::vec3>&
     // the photos that share this triangle, and how much of each corner they get
     const int kMost = 8;
     int others[kMost], shared = 1;
-    glm::vec3 part[kMost], correction(0);
+    glm::vec3 part[kMost];
     others[0] = label_[t];
     part[0] = glm::vec3(1);
     float longest = 0;

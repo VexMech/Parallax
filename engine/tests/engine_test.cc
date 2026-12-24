@@ -9,6 +9,10 @@
 #include <random>
 #include <thread>
 #include <tuple>
+#ifndef _WIN32
+#include <csignal>
+#include <sys/resource.h>
+#endif
 
 #include <glm/gtc/matrix_transform.hpp>
 
@@ -780,6 +784,34 @@ static void TestBlockLimit() {
     }
 }
 
+static void TestStorageFull() {
+#ifndef _WIN32  // needs a way to make writing fail; see README.md for running it on a phone or emulator
+    // the storage is full from the middle of the way back on: what was stored before must not get lost
+    signal(SIGXFSZ, SIG_IGN);
+    rlimit before;
+    getrlimit(RLIMIT_FSIZE, &before);
+    for (const rlim_t room : {(rlim_t)1, (rlim_t)3000, (rlim_t)101500, (rlim_t)2003000}) {
+        Settings settings = Voxel(0.04f);
+        Engine whole(settings);
+        settings.max_blocks = 150;
+        Engine limited(settings);
+        for (int i = 0; i < 200; ++i) {
+            if (i == 120) {
+                const rlimit none{room, before.rlim_max};
+                setrlimit(RLIMIT_FSIZE, &none);
+            }
+            const glm::mat4 pose = glm::translate(kIdentity, glm::vec3(0.1f * (i < 100 ? i : 200 - i), 0, 0));
+            whole.Integrate(Wall(1.5f), kNoColour, pose);
+            limited.Integrate(Wall(1.5f), kNoColour, pose);
+        }
+        setrlimit(RLIMIT_FSIZE, &before);
+        printf("  %zu blocks in memory, %zu without a limit\n", limited.BlockCount(), whole.BlockCount());
+        CHECK(std::fabs(Area(limited.FullMesh()) / Area(whole.FullMesh()) - 1) < 1e-4);
+        CHECK(limited.FullMesh().triangles.size() == whole.FullMesh().triangles.size());
+    }
+#endif
+}
+
 static void TestStoredChanges() {
     LiveScan scan(Voxel(0.04f));
     std::vector<BlockMesh> changes = scan.Fuse(Wall(1), kNoColour, kIdentity);
@@ -822,7 +854,8 @@ int main() {
         {"ARCore and AI depth in turn", TestDepthPairs}, {"threads", TestThreads},
         {"no space clearing", TestKeepSpace}, {"small pieces in the preview", TestSmallPiecesLive},
         {"block limit", TestBlockLimit}, {"colour beside the picture", TestExtendedColour},
-        {"feature points", TestFeaturePoints}, {"look back and undo", TestUndo}, {"stored changes", TestStoredChanges}};
+        {"feature points", TestFeaturePoints}, {"look back and undo", TestUndo}, {"stored changes", TestStoredChanges},
+        {"storage full", TestStorageFull}};
     for (auto& test : tests) {
         printf("%s\n", test.first);
         test.second();

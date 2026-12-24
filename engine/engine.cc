@@ -161,7 +161,9 @@ void Engine::StoreBlocks(std::vector<std::pair<float, BlockIndex>>& unseen) {
         places.push_back(again ? free_places_[free_places_.size() - 1 - i] : (long)((used + i - free_places_.size()) * Block::kBytes));
         can_store_ = !std::fseek(file_.get(), places[i], SEEK_SET) && blocks_[unseen[i].second]->Write(file_.get());
     }
-    can_store_ = can_store_ && !std::fflush(file_.get());
+    // also after a failed write: what is left of it in the buffer would make the next read of a stored block fail
+    const bool flushed = file_ && !std::fflush(file_.get());
+    can_store_ = can_store_ && flushed;
     if (!can_store_) return;  // the storage is full: everything stays in memory from now on
     free_places_.resize(free_places_.size() - std::min(free_places_.size(), excess));
     for (size_t i = 0; i < excess; ++i) {
