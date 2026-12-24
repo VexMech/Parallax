@@ -468,7 +468,7 @@ namespace oc {
 
     void Reconstruction::Pause(bool can_check) {
         binder_.Acquire();
-        recording.AppPaused(can_check, frame_index >= 0, position_check);
+        recording.AppPaused(can_check, HasScan(), position_check);
         binder_.Release();
     }
 

@@ -96,7 +96,7 @@ namespace oc {
                 reconstruction.recording.CameraStarted();
                 reconstruction.paused = false;
             }
-            ar->SetWaiting(reconstruction.recording.GetState() == Recording::WAITING);
+            ar->SetWaiting(reconstruction.recording.WaitsForPlace());
             arProcessed = ar->Process();
         }
         reconstruction.render_mutex_.lock();
@@ -173,7 +173,7 @@ namespace oc {
                 if (reconstruction.binder_.TryAcquire()) {
                     if (!ar->IsFaceMode()) {
                         const Recording::State before = recording.GetState();
-                        recording.Decide(CanCheckPosition(), reconstruction.frame_index >= 0, reconstruction.position_check);
+                        recording.Decide(CanCheckPosition(), reconstruction.HasScan(), reconstruction.position_check);
                         if (recording.GetState() != before)
                             LOGI("Recording: %s", recording.GetState() == Recording::RECORDING ? "goes on" :
                                                   (recording.GetState() == Recording::WAITING ? "waits" : "stopped"));

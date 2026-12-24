@@ -1,7 +1,8 @@
 // Tests of what the live scan decides by itself: which message it shows (common/arcore/guidance.h), whether it records,
 // waits or pauses (common/thread/recording.h), and whether the position is right after the tracking was lost (position.h).
-// scan_rules_test [FOLDER]: also replays the scans by hand of 2026-12-24, if the folder has them (docs/TESTING.md).
-// They show a private home and are not in git. Exit code 0 = all passed.
+// scan_rules_test [FOLDER [all]]: also replays the stored scans in FOLDER/20261224_hand and FOLDER/20261208_0343_capture,
+// as far as they are there (docs/TESTING.md). They show a private home and are not in git. That takes about a minute;
+// with "all" it tries twice as many wrong positions. Exit code 0 = all passed.
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -211,6 +212,7 @@ static void TestRecording() {
         p.tracking = false;
         p.Decide();
         CHECK(p.Is(Recording::WAITING, false) && p.recording.Changed() && !p.recording.Changed());
+        CHECK(p.recording.WaitsForPlace());
         p.tracking = true;
         p.diff = 60;
         p.Decide();
@@ -334,7 +336,7 @@ static void TestRecording() {
         p.Decide();
         CHECK(p.Is(Recording::RECORDING, false));
         p.recording.AppPaused(true, false, p.check);
-        CHECK(p.Is(Recording::WAITING, false));
+        CHECK(p.Is(Recording::WAITING, false) && !p.recording.WaitsForPlace());  // no "point at something scanned"
         p.Settle();
         p.Prove();  // an empty map is always right
         CHECK(p.Is(Recording::RECORDING, false));
@@ -439,6 +441,30 @@ static void TestPosition() {
     check.Restart();
     for (int i = 0; i < 7; ++i) CHECK(!check.Add(room, views[i].depth, views[i].pose));
     CHECK(check.Add(room, views[7].depth, views[7].pose));
+
+    // a long wait: later it must be sure twice, with 8 images each. A second loss during the wait does not start it again,
+    // a new wait does.
+    Recording recording;
+    const auto jump = [&] {
+        recording.Frame(true, 1);
+        recording.Frame(true, 50);
+        recording.Decide(true, true, check);
+        CHECK(recording.GetState() == Recording::WAITING);
+    };
+    const auto images_until_sure = [&] {
+        for (int i = 0; i < 30; ++i) if (check.Add(room, views[10 + i % 10].depth, views[10 + i % 10].pose)) return i + 1;
+        return 0;
+    };
+    recording.Set(true);
+    jump();
+    for (int i = 0; i < 40; ++i) CHECK(!check.Add(room, views[10 + i % 10].depth, Shift(glm::vec3(0.3f, 0, 0)) * views[10 + i % 10].pose));
+    jump();
+    CHECK(images_until_sure() == 16);
+    recording.Frame(true, 1);
+    recording.Decide(true, true, check);
+    CHECK(recording.GetState() == Recording::RECORDING);
+    jump();
+    CHECK(images_until_sure() == 8);
 }
 
 // ---- The scans by hand ----
@@ -561,86 +587,115 @@ static glm::vec3 Level(float degrees) { return glm::vec3(cos(glm::radians(degree
 // The map of the frames before a place; then the next frames, where they are and at wrong positions: does the check
 // tell them apart? The first three places are the real breaks of the scans. The limits of the check were chosen at
 // other places and in other directions of the same scans (docs/TESTING.md).
-static void ReplayPositions(const std::string& folder) {
-    struct Place { std::string dataset; size_t frame; };
-    const std::vector<Place> places = {{"lost_014139", 200}, {"lost_014412", 117}, {"lost_014412", 198},
-                                       {"lost_014139", 85}, {"lost_014139", 130}, {"lost_014412", 85},
-                                       {"room_012856", 85}, {"room_012856", 171}, {"room_012856", 195}, {"room_012856", 265},
-                                       {"room_012856", 355}, {"room_012856", 445}, {"room_012856", 495}};
-    // every error at the scan as a whole: level slides, turns around the camera, both
-    struct Error { std::string name; int size; glm::vec3 shift; float degrees; int axis; };
-    std::vector<Error> errors;
-    for (int cm : {5, 8, 10, 12, 15, 20, 25, 30}) for (int k = 0; k < 12; ++k)
-        errors.push_back({"slide " + std::to_string(cm) + " cm", cm, cm * 0.01f * Level(30 * k + 10.0f), 0, 1});
-    for (int cm : {10, 20}) for (float up : {-0.01f, 0.01f})
-        errors.push_back({"up or down " + std::to_string(cm) + " cm", cm, glm::vec3(0, cm * up, 0), 0, 1});
-    for (int degrees : {3, 5, 8}) for (int axis = 0; axis < 3; ++axis) for (float side : {-1.0f, 1.0f})
-        errors.push_back({"turn " + std::to_string(degrees) + " degrees", degrees == 8 ? 20 : degrees == 5 ? 10 : 5, glm::vec3(0), degrees * side, axis});
-    for (glm::ivec2 e : {glm::ivec2(8, 4), glm::ivec2(15, 4), glm::ivec2(20, 5), glm::ivec2(30, 8)}) for (int k = 0; k < 12; ++k)
-        errors.push_back({"slide " + std::to_string(e.x) + " cm, turn " + std::to_string(e.y), e.x, e.x * 0.01f * Level(30 * k + 10.0f), k % 2 ? 1.0f * e.y : -1.0f * e.y, 1});
-    for (float back : {0.2f, 0.25f, 0.3f}) errors.push_back({"along z 20, 25, 30 cm", 20, glm::vec3(0, 0, -back), 0, 1});
-    errors.push_back({"30 m", 3000, glm::vec3(0, 0, 30), 0, 1});
-
+static void ReplayPositions(const std::string& folder, bool all) {
+    struct Place { std::string dataset; size_t frame; bool long_wait; };
+    const std::string hand = "20261224_hand/", a = "20261208_0343_capture/A_dataset/dataset", b = "20261208_0343_capture/B_dataset/20261208_035636.dataset";
+    const std::string lost1 = hand + "lost_014139.dataset", lost2 = hand + "lost_014412.dataset", room = hand + "room_012856.dataset";
+    std::vector<Place> places = {{lost1, 200}, {lost2, 117}, {lost2, 198}, {lost1, 85}, {lost1, 130}, {lost2, 85},
+                                 {room, 85}, {room, 171}, {room, 195}, {room, 265}, {room, 355}, {room, 445}, {room, 495},
+                                 {a, 90}, {a, 150}, {a, 210}, {b, 90}, {b, 210}, {b, 330}, {b, 570},
+                                 {room, 310, true}, {a, 80, true}, {b, 390, true}};
     std::map<std::string, std::vector<View>> scans;
-    for (const Place& p : places) if (!scans.count(p.dataset)) scans[p.dataset] = ReadViews(folder + "/" + p.dataset + ".dataset");
+    for (const Place& p : places) if (!scans.count(p.dataset)) scans[p.dataset] = ReadViews(folder + "/" + p.dataset);
+    for (const auto& scan : scans) if (scan.second.empty()) printf("  SKIPPED: %s is not here\n", scan.first.c_str());
+    places.erase(std::remove_if(places.begin(), places.end(), [&](const Place& p) { return scans[p.dataset].size() <= p.frame; }), places.end());
+    if (places.empty()) return;
+
+    // every error at the scan as a whole: level slides, turns around the camera or around the middle of what it sees, both
+    enum Centre { CAMERA, VIEW };
+    struct Error { std::string name; int size; glm::vec3 shift; float degrees; int axis; Centre centre; bool long_wait; int direction = 0; };
+    std::vector<Error> errors;
+    for (int cm : {5, 8, 10, 12, 15, 20, 30}) for (int k = 0; k < 12; ++k)
+        errors.push_back({"slide " + std::to_string(cm) + " cm", cm, cm * 0.01f * Level(30 * k + 10.0f), 0, 1, CAMERA, cm <= 15 && cm != 12, k});
+    for (int cm : {10, 20}) for (float up : {-0.01f, 0.01f})
+        errors.push_back({"up or down " + std::to_string(cm) + " cm", cm, glm::vec3(0, cm * up, 0), 0, 1, CAMERA, false});
+    for (Centre centre : {CAMERA, VIEW}) for (int degrees : {3, 5, 8}) for (int axis = 0; axis < 3; ++axis) for (float side : {-1.0f, 1.0f})
+        errors.push_back({"turn " + std::to_string(degrees) + (centre == VIEW ? ", middle of view" : ", camera"), degrees == 8 ? 20 : degrees == 5 ? 10 : 5,
+                          glm::vec3(0), degrees * side, axis, centre, centre == VIEW && degrees > 3});
+    for (glm::ivec2 e : {glm::ivec2(8, 4), glm::ivec2(15, 4), glm::ivec2(30, 8)}) for (int k = 0; k < 12; ++k)
+        errors.push_back({"slide " + std::to_string(e.x) + " cm, turn " + std::to_string(e.y) + ", view", e.x, e.x * 0.01f * Level(30 * k + 10.0f),
+                          k % 4 < 2 ? 1.0f * e.y : -1.0f * e.y, 1, VIEW, e.x == 8, k});
+    for (float back : {0.2f, 0.25f, 0.3f}) errors.push_back({"along z 20, 25, 30 cm", 20, glm::vec3(0, 0, -back), 0, 1, CAMERA, false});
+    errors.push_back({"30 m", 3000, glm::vec3(0, 0, 30), 0, 1, CAMERA, false});
+
     struct Count { int sure = 0, of = 0; };
-    struct Result { int voxel; size_t place; int right; double ms; std::vector<bool> sure; };
+    struct Result { int voxel; size_t place; int right; double ms; std::vector<int> sure; };  // -1: not tried
     std::vector<Result> results;
-    for (int voxel : {4, 2, 8}) for (size_t p = 0; p < (voxel == 8 ? 3 : places.size()); ++p) results.push_back({voxel, p, 0, 0, {}});
+    for (int voxel : {4, 2, 8}) for (size_t p = 0; p < places.size(); ++p)
+        if (voxel < 8 || (places[p].dataset != room && p < 3)) results.push_back({voxel, p, 0, 0, {}});
+    // the long ones first, so that no thread is left alone with one in the end
+    std::stable_sort(results.begin(), results.end(), [&](const Result& x, const Result& y) { return places[x.place].long_wait > places[y.place].long_wait; });
     std::atomic<size_t> next{0};
     std::vector<std::thread> threads;
     for (unsigned t = 0; t < std::max(2u, std::thread::hardware_concurrency() - 2); ++t) threads.emplace_back([&] {
         for (size_t job; (job = next++) < results.size();) {
             Result& r = results[job];
-            const size_t frame = places[r.place].frame;
-            const std::vector<View>& views = scans[places[r.place].dataset];
+            const Place& place = places[r.place];
+            const std::vector<View>& views = scans[place.dataset];
             parallax::Settings settings;
             settings.voxel = r.voxel * 0.01f;
             settings.max_depth = 4;
             parallax::Engine map(settings);
-            for (size_t i = 0; i < frame; ++i) map.Integrate(views[i].depth, parallax::ColourImage(), views[i].pose);
-            r.right = ImagesUntilSure(map, views, frame, 80, glm::mat4(1));
+            for (size_t i = 0; i < place.frame; ++i) map.Integrate(views[i].depth, parallax::ColourImage(), views[i].pose);
+            r.right = ImagesUntilSure(map, views, place.frame, place.long_wait ? 200 : 80, glm::mat4(1));
+            const glm::vec3 centres[] = {glm::vec3(views[place.frame].pose[3]), map.Compare(views[place.frame].depth, views[place.frame].pose).middle};
+            const size_t images = place.long_wait ? 200 : 40;
+            int tried = 0;
             const auto t0 = std::chrono::steady_clock::now();
             for (const Error& e : errors) {
+                if ((place.long_wait && !e.long_wait) || (!all && (e.direction + r.place) % 2 == 0)) { r.sure.push_back(-1); continue; }
                 glm::vec3 axis(0);
                 axis[e.axis] = 1;
-                r.sure.push_back(ImagesUntilSure(map, views, frame, 40, Shift(e.shift) * Turn(e.degrees, axis, glm::vec3(views[frame].pose[3]))) > 0);
+                r.sure.push_back(ImagesUntilSure(map, views, place.frame, images, Shift(e.shift) * Turn(e.degrees, axis, centres[e.centre])));
+                tried += r.sure.back() ? r.sure.back() : (int)std::min(images, views.size() - place.frame);
             }
-            r.ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count() / errors.size() / 40;
+            r.ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count() / tried;
         }
     });
     for (std::thread& t : threads) t.join();
 
-    std::map<std::string, std::map<int, Count>> table;
-    Count right, small, large;
+    // [long wait][voxel]; of a long wait also how many were accepted in the first 40 images
+    std::map<std::string, std::map<int, Count>> table[2];
+    Count right[2], small[2], large[2];
+    int early = 0;
     double ms[9] = {};
     for (const Result& r : results) {
-        printf("  %s %3zu, %d cm: %s%s\n", places[r.place].dataset.c_str(), places[r.place].frame, r.voxel,
-               r.right ? ("sure after " + std::to_string(r.right) + " images").c_str() : "not sure", r.place < 3 ? " (real break)" : "");
+        const Place& place = places[r.place];
+        const bool lost = (place.dataset == lost1 && place.frame == 200) || (place.dataset == lost2 && (place.frame == 117 || place.frame == 198));
+        printf("  %s %3zu, %d cm%s: %s%s\n", place.dataset.c_str(), place.frame, r.voxel, place.long_wait ? ", long wait" : "",
+               r.right ? ("sure after " + std::to_string(r.right) + " images").c_str() : "not sure", lost ? " (real break)" : "");
         ms[r.voxel] = std::max(ms[r.voxel], r.ms);
-        if (r.voxel < 8) { right.of++; right.sure += r.right > 0; }
+        const int l = place.long_wait;
+        if (r.voxel < 8) { right[l].of++; right[l].sure += r.right > 0; }
         for (size_t e = 0; e < errors.size(); ++e) {
-            Count& c = table[errors[e].name][r.voxel];
+            if (r.sure[e] < 0) continue;
+            Count& c = table[l][errors[e].name][r.voxel];
             c.of++;
-            c.sure += r.sure[e];
-            Count& sum = errors[e].size >= 15 ? large : small;
-            if (errors[e].size >= 8) { sum.of++; sum.sure += r.sure[e]; }
+            c.sure += r.sure[e] > 0;
+            if (r.sure[e] > 0 && errors[e].size >= 8) printf("    accepted: %s, after %d images\n", errors[e].name.c_str(), r.sure[e]);
+            Count& sum = errors[e].size >= 15 ? large[l] : small[l];
+            if (errors[e].size >= 8) { sum.of++; sum.sure += r.sure[e] > 0; early += l && r.sure[e] > 0 && r.sure[e] <= 40; }
         }
     }
-    std::string last;
-    printf("  wrong positions taken for right, with voxels of 2, 4 and 8 cm:\n");
-    for (const Error& e : errors) if (e.name != last) {
-        last = e.name;
-        printf("  %24s", e.name.c_str());
-        for (int voxel : {2, 4, 8}) printf("  %3d of %3d", table[e.name][voxel].sure, table[e.name][voxel].of);
-        printf("\n");
+    for (int l : {0, 1}) {
+        std::string last;
+        printf("  wrong positions taken for right within %d images, with voxels of 2, 4%s cm:\n", l ? 200 : 40, l ? "" : " and 8");
+        for (const Error& e : errors) if (e.name != last && table[l].count(e.name)) {
+            last = e.name;
+            printf("  %31s", e.name.c_str());
+            for (int voxel : {2, 4, 8}) if (voxel < 8 || !l) printf("  %3d of %3d", table[l][e.name][voxel].sure, table[l][e.name][voxel].of);
+            printf("\n");
+        }
+        printf("  from 15 cm on (or 8 degrees): %d of %d; 8 to 12 cm (or 5 degrees): %d of %d; right position found: %d of %d\n",
+               large[l].sure, large[l].of, small[l].sure, small[l].of, right[l].sure, right[l].of);
     }
-    printf("  from 15 cm on (or 8 degrees): %d of %d; 8 to 12 cm (or 5 degrees): %d of %d; right position found: %d of %d\n",
-           large.sure, large.of, small.sure, small.of, right.sure, right.of);
     printf("  up to %.1f, %.1f and %.1f ms per image\n", ms[2], ms[4], ms[8]);
-    CHECK(large.sure == 0);
-    CHECK(small.sure * 50 <= small.of);
-    CHECK(right.sure * 3 >= right.of);
+    for (int l : {0, 1}) {
+        CHECK(large[l].sure == 0);
+        CHECK(small[l].sure * 50 <= small[l].of);
+    }
+    CHECK(small[1].sure + large[1].sure - early <= 1);  // the later part of a long wait adds nearly nothing
+    CHECK(right[0].sure * 3 >= right[0].of);
 }
 
 int main(int argc, char** argv) {
@@ -648,14 +703,14 @@ int main(int argc, char** argv) {
         {"turning without depth", TestTurning}, {"held still", TestStill}, {"no flicker", TestNoFlicker},
         {"other messages", TestOtherMessages}, {"waiting for the position", TestWaiting},
         {"recording, waiting, paused", TestRecording}, {"right and wrong positions", TestPosition}};
-    const std::string folder = argc > 1 ? argv[1] : "";
-    if (!folder.empty() && std::ifstream(folder + "/scan1.txt").good()) {
-        tests.push_back({"messages in the room scan", [&] { ReplayRoom(folder); }});
-        tests.push_back({"messages while the user waited", [&] { ReplayWaiting(folder); }});
-        tests.push_back({"positions after the tracking was lost", [&] { ReplayPositions(folder); }});
+    const std::string folder = argc > 1 ? argv[1] : "", hand = folder + "/20261224_hand";
+    if (!folder.empty() && std::ifstream(hand + "/scan1.txt").good()) {
+        tests.push_back({"messages in the room scan", [&] { ReplayRoom(hand); }});
+        tests.push_back({"messages while the user waited", [&] { ReplayWaiting(hand); }});
     } else {
         printf("SKIPPED: the scans by hand are not here\n");
     }
+    if (!folder.empty()) tests.push_back({"positions after the tracking was lost", [&] { ReplayPositions(folder, argc > 2 && std::string(argv[2]) == "all"); }});
     for (auto& test : tests) {
         printf("%s\n", test.first);
         test.second();

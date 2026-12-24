@@ -1103,12 +1103,15 @@ and the last 8 depth images together fit to the scan:
 
 - at least 30 % of their points lie where the scan already has something, and 75 % of those lie on its surfaces (within 9 cm; 6 cm with 2 cm voxels);
 - the best of 32 positions around (20 cm away, or turned by 10°) reaches at most 82 % of that. So a bare wall or floor alone never counts;
-- the points lie clearly closer to the surfaces (at most 86 % of the distance) than from 12 near positions: 10 cm to every side, or turned by 6°
-  around the middle of what the camera sees.
+- the points lie clearly closer to the surfaces (at most 86 % of the distance) than from 16 near positions: 10 cm up, down or to 8 level sides, or
+  turned by 6° around the middle of what the camera sees;
+- after the first 40 images of a wait (about 5 s while the phone moves) this must hold twice in a row, for 8 images each that the two do not share. Every image
+  is another chance for a wrong position, so without this a long wait is riskier than a short one. Losing the tracking again does not start the count again.
 
 What the user sees:
 
 - Not sure after 3 seconds: "Point at something already scanned and move sideways, or press record to continue." Nothing is fused while it waits.
+  Before anything is scanned (Home before the first frame) this message does not come: the first depth image ends the wait.
 - The record button works all the time. A tap within 0.4 s after the icon changed by itself does what the icon before stood for.
 - Pausing by hand, Undo, Save, Clear, Back and photo mode end the wait.
 - Lost while paused by hand or in photo mode: "Check that the scan is still in its place, then press record or capture." It goes away once the
@@ -1116,36 +1119,57 @@ What the user sees:
 - Without ARCore's Depth API (also Huawei AR Engine) nothing can be checked: only a jump stops the scan, with the same message, as before.
 - Face scans are not changed.
 
-On the stored scans (`scan_rules_test`, private, not in git), at 13 places for 2 and 4 cm voxels. The limits were chosen with 23 other places and
-other directions of the same three scans, so other rooms are still untested. Wrong positions had 40 depth images to be accepted (about 5 s), the
+On the stored scans (`scan_rules_test`, private, not in git): 20 places in the three scans by hand of 2026-12-24 and in the two of 2026-12-08 (A and B). All
+of them show the same home, so other rooms are still untested. `engine/build.ps1` tries half of the wrong positions, in about a minute; the numbers here are from
+`build/engine/scan_rules_test.exe <scans folder> all` (2 minutes). A scan that is not there is skipped. Wrong positions had 40 depth images to be accepted, the
 right one 80:
 
 | wrong by | accepted, 2 cm voxels | 4 cm |
 |---|---|---|
-| 5 cm | 1 of 156 | 0 of 156 |
-| 8, 10, 12 cm (level, 12 directions) | 0 of 468 | 0 of 468 |
-| 15, 20, 25, 30 cm | 0 of 624 | 0 of 624 |
-| 20, 25, 30 cm along z | 0 of 39 | 0 of 39 |
-| 10, 20 cm up or down | 0 of 52 | 0 of 52 |
-| 3°, 5°, 8° around any axis | 0 of 234 | 0 of 234 |
-| 8 cm + 4°, 15 cm + 4°, 20 cm + 5°, 30 cm + 8° | 0 of 624 | 0 of 624 |
+| 5 cm (level, 12 directions, like the next ones) | 6 of 240 | 5 of 240 |
+| 8 cm | 2 of 240 | 1 of 240 |
+| 10 cm | 1 of 240 | 1 of 240 |
+| 12 cm | 1 of 240 | 0 of 240 |
+| 15, 20, 30 cm | 0 of 720 | 0 of 720 |
+| 20, 25, 30 cm along z | 0 of 60 | 0 of 60 |
+| 10, 20 cm up or down | 0 of 80 | 0 of 80 |
+| 3° around the camera; around the middle of the view | 5 of 120; 14 of 120 | 1 of 120; 7 of 120 |
+| 5° around the camera; around the middle of the view | 0 of 120; 2 of 120 | 0 of 120; 1 of 120 |
+| 8° around either | 0 of 240 | 0 of 240 |
+| 8 cm + 4°, 15 cm + 4°, 30 cm + 8° (middle of the view) | 0 of 720 | 0 of 720 |
 
 | right position found | 2 cm voxels | 4 cm |
 |---|---|---|
-| all 13 places | 8 | 6 |
+| all 20 places | 13 | 12 |
 | 3 real breaks of the scans by hand | 1 (15 images) | 1 (16 images) |
 
-With 8 cm voxels: 0 of 510 wrong ones accepted, and none of the 3 breaks found.
+With 8 cm voxels nothing wrong was accepted, and none of the 3 breaks was found.
 
-In the search for the limits, with 80 images: 0 of 7176 from 15 cm on, 15 of 3220 at 8 to 12 cm (or 5°), 37 of 552 at 5 cm. So an error of 5 cm can still pass
-now and then.
+Long waits of about 200 images, 3 places, 2 and 4 cm voxels: 0 of 360 wrong by 8 cm or 5° and more accepted, 7 of 72 at 5 cm; the right position found at all 3.
+
+The rule for long waits was chosen with more places (every 40 images of all five scans for the wrong positions, every 20 for the right one; 2 and 4 cm voxels
+together). Accepted within 40 images / within 200:
+
+| | before (12 near positions, once is enough) | 16 near positions, once | **now**: twice after 40 images | twice from the start |
+|---|---|---|---|---|
+| 5 cm, of 1008 | 51 / 140 | 39 / 111 | 39 / 55 | 6 / 27 |
+| 8 cm, also with 4°, of 2016 | 6 / 16 | 4 / 11 | 4 / 4 | 0 / 0 |
+| 10 cm, of 1008 | 2 / 3 | 1 / 2 | 1 / 1 | 0 / 0 |
+| 15 cm, also with 4°, of 2016 | 1 / 2 | 0 / 0 | 0 / 0 | 0 / 0 |
+| 5° around the middle of the view, of 504 | 9 / 18 | 9 / 17 | 9 / 9 | 0 / 2 |
+| 8° around the middle of the view, of 504 | 5 / 7 | 5 / 7 | 5 / 5 | 0 / 1 |
+| right position, of 170 | 94 / 134 | 93 / 133 | 93 / 119 | 38 / 81 |
+
+So the long wait now adds nearly nothing from 8 cm on, for 14 of 133 right positions. Twice from the start would lose more than half of them in the first 40
+images, and the one real break that is found. At 5 cm a long wait still adds a little. Four of the five accepted at 8° are at one place, early in scan A.
 
 The check takes 2 to 6 ms for one depth image on the PC. It runs on the worker instead of the fusing, not on the drawing thread. 8 images are about
 1 second while the phone moves.
 
 Limits:
 
-- It rather asks than being wrong: at about half of the places the right position is not proven within 10 s, and the user has to press record.
+- It rather asks than being wrong: at about 4 of 10 places the right position is not proven within 10 s, and the user has to press record.
+- An error of 5 cm or 3° can pass, and now and then one of 8 to 12 cm or 5° to 8° (tables above).
 - At the breaks not found, ARCore itself came back about 3 to 8 cm beside the scan (measured by aligning the images to the map). Pressing record there adds the walls with that shift: poses are
   not corrected.
 - Plain views, little overlap and 8 cm voxels: mostly not sure.
@@ -1159,12 +1183,13 @@ Limits:
    about 3 seconds.
 2. Record a corner with furniture from several sides, cover the camera for 3 s, uncover it, point at the same corner and move sideways. Either the
    button changes to recording by itself, or the message comes. If it records by itself, no wall may be doubled.
-3. The same with Home and back.
+3. The same with Home and back. Also Home before the first frame: no message about something already scanned, and it records after coming back.
 4. After covering the camera, point at something not scanned yet: the message comes after about 3 s, nothing is added. Press record: it records.
 5. Pause by hand, then cover the camera, or Home and back: it stays paused, and asks to check the place of the scan.
-6. While it waits: Undo (and cancel), Save (and cancel), Clear (and cancel): it stays paused. Then press record.
-7. Photo mode: take a photo, cover the camera while walking 1 m, uncover it: the message comes. Capture takes the next photo.
-8. Watch the frame rate while it waits: as smooth as while recording.
+6. Undo back to before the first frame, cover the camera for 3 s while its preview stands, uncover it, cancel: it asks to check the place of the scan.
+7. While it waits: Undo (and cancel), Save (and cancel), Clear (and cancel): it stays paused. Then press record.
+8. Photo mode: take a photo, cover the camera while walking 1 m, uncover it: the message comes. Capture takes the next photo.
+9. Watch the frame rate while it waits: as smooth as while recording.
 
 ### Parallax: Settings → Import scans from another folder (review fixes, 2026-12-08)
 

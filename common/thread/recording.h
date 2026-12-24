@@ -18,6 +18,9 @@ namespace oc {
         enum State { PAUSED, RECORDING, WAITING };  // JNI.java mirrors these
         /** WAITING: it was recording when the position was lost, and goes on by itself as soon as it is right. */
         State GetState() const { return running_ ? RECORDING : (goes_on_ ? WAITING : PAUSED); }
+        /** It waits for a view of what is scanned already. After Home before the first frame there is nothing yet, and
+         *  the first depth image ends the wait. */
+        bool WaitsForPlace() const { return goes_on_ && scanned_; }
         /** Paused, and the scan may lie beside its place now: the user has to look before recording. */
         bool Doubtful() const { return doubtful_ && !goes_on_; }
 
@@ -36,8 +39,9 @@ namespace oc {
         bool Undecided() const { return untracked_ || jumped_; }
 
         /** GL thread. `can_check`: jobs with NeedsCheck() can find out if the position is right. If not, only a
-         *  jump stops the scan. `scanned`: there is something that the position could be wrong to. */
+         *  jump stops the scan. `scanned`: the map holds something, to which the position could be wrong. */
         void Decide(bool can_check, bool scanned, parallax::PositionCheck& check) {
+            scanned_ = scanned;
             const bool lost = jumped_ || (untracked_ && can_check);
             if (lost || moved_) {
                 check.Restart();    // its images are from before, also those of a job that has just ended
@@ -50,7 +54,7 @@ namespace oc {
                 check.Restart();
             }
             untracked_ = jumped_ = moved_ = false;
-            if (lost && scanned) Stop(can_check, true);
+            if (lost && scanned) Stop(can_check, true, check);
         }
         /** GL thread, after Decide(). */
         bool NeedsCheck(bool can_check) const { return doubtful_ && !running_ && can_check && (pose_diff_ < kSteady); }
@@ -72,8 +76,9 @@ namespace oc {
         /** The app goes to the background. */
         void AppPaused(bool can_check, bool scanned, parallax::PositionCheck& check) {
             check.Restart();
+            scanned_ = scanned;
             const bool active = running_ || goes_on_;
-            if (can_check) Stop(true, scanned || active);
+            if (can_check) Stop(true, scanned || active, check);
             running_ = false;
             changed_ = false;       // Main shows it anyway
         }
@@ -84,14 +89,15 @@ namespace oc {
         bool Changed() { return changed_.exchange(false); }
 
     private:
-        void Stop(bool can_check, bool doubtful) {
+        void Stop(bool can_check, bool doubtful, parallax::PositionCheck& check) {
+            if (!doubtful_) check.Begin();      // lost again while it waits: still the same wait
             goes_on_ = (running_ || goes_on_) && can_check && !photo_mode_;
             doubtful_ = doubtful;
             if (running_) changed_ = true;
             running_ = false;
         }
 
-        std::atomic<bool> running_{false}, goes_on_{false}, doubtful_{false}, changed_{false};
+        std::atomic<bool> running_{false}, goes_on_{false}, doubtful_{false}, changed_{false}, scanned_{false};
         bool photo_mode_ = false;                                       // binder_
         bool tracked_ = false;                                          // GL thread, like the next ones
         bool untracked_ = false, jumped_ = false, moved_ = false;       // since the last Decide()

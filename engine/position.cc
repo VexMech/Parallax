@@ -38,6 +38,9 @@ bool PositionCheck::Add(const Engine& map, const DepthMap& depth, const glm::mat
         other(Moved(camera_to_world, by));
         other(Turned(camera_to_world, axis, 6 * side, image.here.middle));
     }
+    // between the axes too: which way they point to the walls is chance
+    for (float x : {-1.0f, 1.0f}) for (float z : {-1.0f, 1.0f})
+        other(Moved(camera_to_world, 0.1f * glm::normalize(glm::vec3(x, 0, z))));
     images_.push_back(image);
     if (images_.size() > (size_t)kImages) images_.pop_front();
 
@@ -64,8 +67,11 @@ bool PositionCheck::Add(const Engine& map, const DepthMap& depth, const glm::mat
     agreement = sum.here.close / std::max(1.0f, (float)sum.here.known);
     elsewhere = far_close / std::max(1.0f, (float)sum.here.close);
     beside = (float)(distance(sum.here) / std::max(1e-6, near_distance));
-    return sure = images_.size() == (size_t)kImages && sum.here.known >= kPoints * kImages && overlap >= kOverlap &&
-                  agreement >= kAgreement && elsewhere <= kElsewhere && beside <= kBeside;
+    const bool fits = images_.size() == (size_t)kImages && sum.here.known >= kPoints * kImages && overlap >= kOverlap &&
+                      agreement >= kAgreement && elsewhere <= kElsewhere && beside <= kBeside;
+    fits_ = fits_ << 1 | (fits ? 1 : 0);
+    ++tried_;
+    return sure = fits && (tried_ <= kFirst || (fits_ >> kImages & 1));
 }
 
 }  // namespace parallax

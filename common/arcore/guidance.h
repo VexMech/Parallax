@@ -27,7 +27,7 @@ namespace oc {
             int64_t time_ns = 0;
             bool tracking = false;
             ScanHint failure = HINT_NONE;   // what ARCore says while it does not track
-            bool waiting = false;           // the scan waits until the position is sure again
+            bool waiting = false;           // for a view of what is scanned already, to be sure of the position
             bool uses_depth = true;
             bool new_depth = false;         // a raw depth image that was not there before
             float coverage = 0;             // share of confident pixels in the raw depth images, smoothed

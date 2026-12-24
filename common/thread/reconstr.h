@@ -63,6 +63,8 @@ namespace oc {
         void SetPhotoMode(bool on);
         /** Records or not, because the user said so. */
         void SetRecording(bool on);
+        /** The map holds something, also while a look back shows the time before the first frame. With binder_. */
+        bool HasScan() const { return scan->Map().BlockCount() > 0; }
         /** The app goes to the background. */
         void Pause(bool can_check);
         /** Runs one frame job on the worker. Call with binder_ taken; the job gives

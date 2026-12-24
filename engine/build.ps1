@@ -18,8 +18,8 @@ $code = $LASTEXITCODE
 Remove-Item $bat
 if ($code -ne 0) { throw "build failed ($code)" }
 if ($NoTest) { return }
-# scans by hand of the maintainer's home, in the main checkout but not in git; without them their tests are skipped
-$scans = Join-Path (Split-Path (git -C $repo rev-parse --path-format=absolute --git-common-dir)) 'scans\20261224_hand'
+# scans of the maintainer's home, in the main checkout but not in git; without them their tests are skipped
+$scans = Join-Path (Split-Path (git -C $repo rev-parse --path-format=absolute --git-common-dir)) 'scans'
 $tests = foreach ($name in 'engine_test', 'texture_test', 'scan_rules_test') {
     $scan = @{}
     if ($name -eq 'scan_rules_test') { $scan.ArgumentList = "`"$scans`"" }
