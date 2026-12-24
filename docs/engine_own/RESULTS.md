@@ -163,7 +163,7 @@ is not measured yet.
 ran out of room: no texture at all with 1 page, 14.6 mm with 2.
 
 How it was measured: [`texture_detail.py`](../../tools/engine_eval/texture_detail.py) (detail, pixel),
-[`texture_match.py`](../../tools/engine_eval/texture_match.py) (small parts of 10 photos per scan; `--shift 48` for the larger distance),
+[`texture_match.py`](../../tools/engine_eval/texture_match.py) (small parts of 10 evenly spaced photos per scan, not `--steady`; `--shift 48` for the larger distance),
 [`seams.py`](../../tools/engine_eval/seams.py) (difference of the colours 2 mm left and right of an edge, 0 to 255; `--seen`).
 
 **The settings:** number of pages and "simplify" work as before. "Poisson" also: it closes the holes, and what no photo sees there is transparent. **"Photos analysis" is

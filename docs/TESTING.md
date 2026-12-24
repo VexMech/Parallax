@@ -1047,24 +1047,34 @@ also runs in the emulator. Numbers and pictures: [engine_own/RESULTS.md](engine_
 existed: sharpness was compared with the photos just before and after, and in a fast turn those are all blurred alike. Now about 20,000 places on the model compare all
 photos that show them with the second best one there. If too few places have a pattern, the speed of the phone decides, never the old rule.
 The test `fast` (a slow pass and a nearer, smeared one; with and without times, without a pattern, and with 30 smeared passes) fails with the old rule: 98 % smeared triangles, now 0 %.
+The test `grain` (a small picture on a plain wall, brightness 25, 60 and 120, grain 1 to 3 in the photos at quarter size) fails with `kNoise = 0`: 100 % smeared.
 
 Old -> new, app settings, 4 pages of 2048 pixels, two scans at a time:
 
 | | room_012856 | lost_014139 | lost_014412 | desk | wall | room | long |
 |---|---|---|---|---|---|---|---|
-| detail (photos = 1) | 0.78 -> 0.88 | 0.91 -> 1.05 | 0.84 -> 1.19 | 1.00 -> 1.09 | 0.84 -> 0.92 | 0.92 -> 1.06 | 0.85 -> 0.94 |
-| bad places, % | 21.7 -> 18.5 | 5.7 -> 4.3 | 9.5 -> 10.7 | 10.3 -> 11.0 | 3.5 -> 3.1 | 15.8 -> 15.3 | 8.5 -> 9.0 |
-| seams, m per m² | 8.7 -> 5.8 | 8.3 -> 6.3 | 7.9 -> 5.8 | 8.4 -> 6.2 | 5.9 -> 5.1 | 8.5 -> 7.5 | 9.7 -> 7.1 |
+| detail (photos = 1) | 0.78 -> 0.90 | 0.91 -> 1.05 | 0.84 -> 1.21 | 1.00 -> 1.08 | 0.84 -> 0.93 | 0.92 -> 1.06 | 0.85 -> 0.95 |
+| bad places, %, steady photos | 21.7 -> 18.7 | 5.7 -> 4.2 | 9.5 -> 10.6 | 10.3 -> 10.9 | 3.5 -> 2.9 | 15.8 -> 15.0 | 8.5 -> 8.9 |
+| bad places, %, evenly spaced photos | 20.6 -> 19.3 | 6.5 -> 7.5 | 7.2 -> 7.6 | 9.1 -> 9.7 | 4.8 -> 6.2 | 15.2 -> 16.0 | 6.3 -> 6.8 |
+| seams, m per m² | 8.7 -> 5.8 | 8.3 -> 6.3 | 7.9 -> 5.8 | 8.4 -> 6.3 | 5.9 -> 5.1 | 8.5 -> 7.4 | 9.7 -> 7.2 |
 | average pixel, mm | 2.30 -> 2.25 | 1.72 -> 1.70 | 2.11 -> 2.07 | 0.98 -> 0.99 | 1.39 -> 1.38 | 1.61 -> 1.59 | 2.22 -> 2.16 |
-| time, s | 74 -> 87 | 45 -> 51 | 45 -> 51 | 10 -> 11 | 20 -> 23 | 40 -> 47 | 84 -> 100 |
-| most memory, MB | 257 -> 251 | 183 -> 183 | 229 -> 228 | 78 -> 79 | 143 -> 147 | 164 -> 164 | 235 -> 244 |
+| time, s | 74 -> 88 | 45 -> 51 | 45 -> 51 | 10 -> 11 | 20 -> 22 | 40 -> 46 | 84 -> 100 |
+| most memory, MB | 257 -> 257 | 183 -> 187 | 229 -> 230 | 78 -> 79 | 143 -> 143 | 164 -> 168 | 235 -> 244 |
 
 - Blur of the ten posters in room_012856, on top of the best photo: 2.08 -> 1.37 mm (worst tenth 3.5 -> 1.9).
-- "Bad places" compares with ten steady photos of the scan. In lost_014412 the new ones are reflections in a mirror and places where that photo is blurred itself.
-  Desk and long were not looked at place by place.
+- **The measure of "bad places" changed.** `texture_match.py` compared with ten evenly spaced photos, also blurred ones. A sharp texture matches a blurred photo worse than
+  a blurred texture does, and the old texture often was that very photo. `--steady` takes the steadiest photo of each tenth of the scan instead. This choice favours
+  the new rule, so both rows are here: with the evenly spaced photos only room_012856 gets better. In the wall most of the rise came from one photo (98), smeared itself, where the
+  new texture is crisper. [engine_own/RESULTS.md](engine_own/RESULTS.md) has the evenly spaced numbers; don't compare them with the steady ones.
+- In lost_014412 the new bad places (steady) are reflections in a mirror and places where that photo is blurred itself. Desk and long were not looked at place by place.
 - The steps in colour at a seam are a little larger (room_012856 6.1 -> 6.4), as in sharper pictures everywhere, but there are fewer seams.
 - The book shelf (photo 468) agrees less with that photo, 0.46 -> 0.38: it was filmed only once, in a fast turn, so every photo of it is blurred, and the old texture was
   partly that very photo. What really spoils it is the evened-out brightness, which turns bright books white. That was so before too.
+- **Holes in the mesh:** in wall_20261206_1846 a part of the front wall right of the white door is missing in the mesh, and its bright blue was painted on the grey wall behind
+  (photo 110, the sharpest, sees it through the hole). Photos in which the mesh ends in front of a place, up to 150 pixels beside it, now have less say in its usual colour.
+  The patch is gone, everything else is as before; test `hole`. **Known limit:** in a wider hole, or where hardly any other photo shows the place behind, it can still happen.
+- **Known limit, very dark rooms:** the limit below which grain is no detail grows with the grain of the photo, and the made-up photos of the test pass down to brightness 25 with grain 3
+  (a fixed limit failed at 60 with grain 3). If grain hides everything, the speed of the phone decides. No scan of a really dark room was tried.
 
 **Up to 8 pages instead of 4** (same branch, own commit, PC only). `pref_textures` is now "Do not limit": one page per 512 MB of memory, 8 at most; the old default 4 is
 switched once. Blur of the posters 1.37 -> 1.12 mm, average pixel of the bedroom 2.25 -> 1.51 mm, bad places the same, memory 251 -> 312 MB, time 87 -> 93 s, PNG files 18 -> 35 MB.
