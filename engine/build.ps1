@@ -8,7 +8,7 @@ $build = "$repo\build\engine"
 # libjpeg for the replay tool, if tools/engine_eval's vcpkg packages are installed (its README)
 $packages = "$repo\build\engine_eval\vcpkg_installed\x64-windows"
 $bat = Join-Path $env:TEMP "parallax_engine_build_$PID.bat"
-$test = if ($NoTest) { '' } else { "`"$build\engine_test.exe`" || exit /b 1" }
+$test = if ($NoTest) { '' } else { "`"$build\engine_test.exe`" || exit /b 1`r`n`"$build\texture_test.exe`" || exit /b 1" }
 Set-Content -Encoding ascii $bat @"
 @call "$VsRoot\VC\Auxiliary\Build\vcvars64.bat" >nul
 "$cmakeDir\CMake\bin\cmake.exe" -S "$repo\engine" -B "$build" -G Ninja "-DCMAKE_MAKE_PROGRAM=$cmakeDir\Ninja\ninja.exe" -DCMAKE_BUILD_TYPE=Release "-DCMAKE_PREFIX_PATH=$packages" >nul || exit /b 1

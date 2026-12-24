@@ -1,0 +1,383 @@
+// Tests of the texturing on a made-up scene. No dataset, no test framework: build with engine/build.ps1, run
+// texture_test.exe; exit code 0 = all passed.
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+#include <map>
+#include <random>
+#include <string>
+
+#include "texture.h"
+
+using namespace parallax;
+
+static int failures = 0;
+#define CHECK(condition) \
+    do { if (!(condition)) { failures++; printf("  FAILED line %d: %s\n", __LINE__, #condition); } } while (0)
+
+// The scene: a wall at z = 2 (3 x 2 m) and a red plate (0.6 x 0.6 m) at z = 1.6 in front of it, both facing the cameras at
+// z = 0. The back of the plate is a surface too, which no photo shows.
+static const float kWall = 2.0f, kPlate = 1.6f, kHalf = 0.3f;
+
+static glm::vec3 Paint(const glm::vec3& p, bool plate) {
+    const float wave = std::sin(p.x * 25) * std::cos(p.y * 21 + p.x * 4), slow = std::sin(p.x * 5 + p.y * 7);
+    return plate ? glm::vec3(200 + 20 * wave, 30, 30) : glm::vec3(60 + 20 * slow, 120 + 50 * wave, 130 + 40 * slow);
+}
+
+static void Grid(std::vector<glm::vec3>& corners, glm::vec2 low, glm::vec2 high, float z, int nx, int ny, bool away = false) {
+    const auto at = [&](int x, int y) { return glm::vec3(low.x + (high.x - low.x) * x / nx, low.y + (high.y - low.y) * y / ny, z); };
+    for (int y = 0; y < ny; ++y) for (int x = 0; x < nx; ++x) {
+        const glm::vec3 a = at(x, y), b = at(x + 1, y), c = at(x + 1, y + 1), d = at(x, y + 1);
+        // seen from z = 0 looking along +z, with the normal towards -z
+        if (away) corners.insert(corners.end(), {a, b, c, a, c, d});
+        else corners.insert(corners.end(), {a, c, b, a, d, c});
+    }
+}
+
+static Mesh Scene() {
+    std::vector<glm::vec3> corners;
+    Grid(corners, {-1.5f, -1}, {1.5f, 1}, kWall, 75, 50);
+    Grid(corners, {-kHalf, -kHalf}, {kHalf, kHalf}, kPlate, 15, 15);
+    Grid(corners, {-kHalf, -kHalf}, {kHalf, kHalf}, kPlate + 0.02f, 15, 15, true);
+    return Weld(corners);
+}
+
+static bool OnPlate(const glm::vec3& p) { return p.z < kPlate + 0.01f; }
+static bool OnBack(const glm::vec3& p) { return !OnPlate(p) && p.z < kPlate + 0.1f; }
+
+static std::vector<View> Cameras() {
+    std::vector<View> views;
+    for (int i = 0; i < 9; ++i) {
+        View view;
+        view.camera = {500, 500, 239.5f, 319.5f};
+        view.width = 480;
+        view.height = 640;
+        const float angle = 0.12f * (i - 4);
+        view.camera_to_world[0] = glm::vec4(std::cos(angle), 0, -std::sin(angle), 0);
+        view.camera_to_world[2] = glm::vec4(std::sin(angle), 0, std::cos(angle), 0);
+        view.camera_to_world[3] = glm::vec4(0.25f * (i - 4), 0.1f * (i % 3 - 1), 0, 1);
+        views.push_back(view);
+    }
+    return views;
+}
+
+// The photo a camera at the view's place takes.
+static Photo Take(const View& view, int shrink, float light = 1) {
+    Photo photo;
+    photo.width = view.width / shrink;
+    photo.height = view.height / shrink;
+    const glm::vec3 from(view.camera_to_world[3]);
+    for (int y = 0; y < photo.height; ++y) for (int x = 0; x < photo.width; ++x) {
+        const glm::vec2 at = (glm::vec2(x, y) + 0.5f) * (float)shrink - 0.5f;
+        const glm::vec3 ray = glm::mat3(view.camera_to_world) * glm::vec3((at.x - view.camera.cx) / view.camera.fx, (at.y - view.camera.cy) / view.camera.fy, 1);
+        const glm::vec3 near = from + ray * ((kPlate - from.z) / ray.z), far = from + ray * ((kWall - from.z) / ray.z);
+        const bool plate = std::max(std::fabs(near.x), std::fabs(near.y)) <= kHalf;
+        const glm::vec3 colour = glm::clamp(Paint(plate ? near : far, plate) * light, 0.0f, 255.0f);
+        for (int k = 0; k < 3; ++k) photo.rgb.push_back((uint8_t)(colour[k] + 0.5f));
+    }
+    return photo;
+}
+
+static const TextureProgress kQuiet = [](TextureStep, int, int) {};
+
+static glm::vec4 Texel(const TexturedMesh& mesh, size_t t) {  // in the middle of a triangle
+    const glm::uvec3 i = mesh.uv_triangles[t];
+    const TexturePage& page = mesh.pages[mesh.page[t]];
+    const glm::vec2 uv = (mesh.uvs[i.x] + mesh.uvs[i.y] + mesh.uvs[i.z]) / 3.0f;
+    const int x = (int)(uv.x * page.size), y = (int)((1 - uv.y) * page.size);
+    const uint8_t* p = &page.rgba[((size_t)y * page.size + x) * 4];
+    return glm::vec4(p[0], p[1], p[2], p[3]);
+}
+
+static glm::vec3 Middle(const TexturedMesh& mesh, size_t t) {
+    const glm::uvec3 i = mesh.triangles[t];
+    return (mesh.vertices[i.x] + mesh.vertices[i.y] + mesh.vertices[i.z]) / 3.0f;
+}
+
+// The mean difference between the texture and the paint where photos show it; the worst 1 % is left out.
+static float Error(const TexturedMesh& mesh) {
+    std::vector<float> errors;
+    for (size_t t = 0; t < mesh.triangles.size(); ++t) {
+        if (mesh.view[t] < 0) continue;
+        const glm::vec3 p = Middle(mesh, t), d = glm::abs(glm::vec3(Texel(mesh, t)) - Paint(p, OnPlate(p)));
+        errors.push_back((d.x + d.y + d.z) / 3);
+    }
+    std::sort(errors.begin(), errors.end());
+    errors.resize(errors.size() * 99 / 100);
+    float sum = 0;
+    for (float e : errors) sum += e;
+    return errors.empty() ? 1e9f : sum / errors.size();
+}
+
+static bool Sound(const TexturedMesh& mesh, size_t triangles) {  // all indices and places are valid
+    bool ok = mesh.triangles.size() == triangles && mesh.uv_triangles.size() == triangles && mesh.page.size() == triangles &&
+              mesh.view.size() == triangles && mesh.normals.size() == mesh.vertices.size() && std::is_sorted(mesh.page.begin(), mesh.page.end());
+    for (size_t t = 0; ok && t < triangles; ++t) {
+        ok = mesh.page[t] >= 0 && mesh.page[t] < (int)mesh.pages.size();
+        for (int k = 0; k < 3; ++k) ok = ok && mesh.triangles[t][k] < mesh.vertices.size() && mesh.uv_triangles[t][k] < mesh.uvs.size();
+    }
+    for (const glm::vec2& uv : mesh.uvs) ok = ok && uv.x > 0 && uv.y > 0 && uv.x < 1 && uv.y < 1;
+    return ok;
+}
+
+static void TestColours() {
+    printf("colours, hidden places, unseen triangles\n");
+    const Mesh scene = Scene();
+    const std::vector<View> views = Cameras();
+    TextureSettings settings;
+    settings.page_size = 1024;
+    TexturedMesh out;
+    int alone = 0, most = 0;  // photos are read one by one
+    const LoadPhoto load = [&](int v, int shrink, Photo& photo) { most = std::max(most, ++alone); photo = Take(views[v], shrink); --alone; return true; };
+    CHECK(MakeTextures(scene, views, settings, load, kQuiet, out));
+    CHECK(Sound(out, scene.triangles.size()));
+    CHECK(most == 1);
+    CHECK((int)out.pages.size() <= settings.max_pages);
+    const float error = Error(out);
+    printf("  %d charts, %d photos, %zu pages, error %.2f\n", out.charts, out.views_used, out.pages.size(), error);
+    CHECK(error < 3);
+    size_t unseen = 0, wrong = 0, wall = 0, wall_unseen = 0;
+    for (size_t t = 0; t < out.triangles.size(); ++t) {
+        const glm::vec3 p = Middle(out, t), colour(Texel(out, t));
+        if (OnBack(p)) {
+            unseen += out.view[t] < 0;
+            wrong += out.view[t] >= 0;
+        } else if (!OnPlate(p)) {
+            ++wall;
+            wall_unseen += out.view[t] < 0;
+            wrong += colour.r > 150;  // the plate's red on the wall
+        } else {
+            wrong += colour.r < 120;
+        }
+        CHECK(Texel(out, t).a == 255);
+    }
+    CHECK(unseen == 450);
+    CHECK(wrong < 20);  // of 8400; photo and mesh don't end at the same pixel
+    CHECK(wall_unseen < wall / 10);
+
+    settings.hide_unseen = true;
+    CHECK(MakeTextures(scene, views, settings, load, kQuiet, out));
+    for (size_t t = 0; t < out.triangles.size(); ++t) CHECK(Texel(out, t).a == (out.view[t] < 0 ? 0 : 255));
+}
+
+static void TestExposure() {
+    printf("photos of different brightness\n");
+    const Mesh scene = Scene();
+    std::vector<View> views = Cameras();
+    const auto light = [](int v) { return v % 2 ? 0.75f : 1.1f; };
+    const LoadPhoto load = [&](int v, int shrink, Photo& photo) { photo = Take(views[v], shrink, light(v)); return true; };
+    TextureSettings settings;
+    settings.page_size = 1024;
+    TexturedMesh out;
+    CHECK(MakeTextures(scene, views, settings, load, kQuiet, out));
+    std::vector<float> ratios;  // to the real colour: any, but the same everywhere
+    for (size_t t = 0; t < out.triangles.size(); ++t)
+        if (out.view[t] >= 0) ratios.push_back(Texel(out, t).g / Paint(Middle(out, t), OnPlate(Middle(out, t))).g);
+    std::sort(ratios.begin(), ratios.end());
+    const float spread = ratios[ratios.size() * 9 / 10] / ratios[ratios.size() / 10];
+    printf("  brightness varies by %.1f %% (photos: 47 %%)\n", 100 * (spread - 1));
+    CHECK(spread < 1.12f);
+    // a known exposure can be given
+    for (int v = 0; v < (int)views.size(); ++v) views[v].gain = glm::vec3(1 / light(v));
+    CHECK(MakeTextures(scene, views, settings, load, kQuiet, out));
+    CHECK(Error(out) < 4);
+}
+
+static void TestPlaces() {
+    printf("photos from slightly wrong places\n");
+    const Mesh scene = Scene();
+    const std::vector<View> real = Cameras();
+    std::vector<View> views = real;
+    std::mt19937 random(3);
+    std::normal_distribution<float> any(0, 1);
+    for (View& view : views) for (int k = 0; k < 3; ++k) view.camera_to_world[3][k] += 0.012f * any(random);
+    const LoadPhoto load = [&](int v, int shrink, Photo& photo) { photo = Take(real[v], shrink); return true; };
+    // how far apart the photos show the same place (pixels)
+    const auto apart = [&](const std::vector<PhotoPlace>& places) {
+        double sum = 0;
+        int count = 0;
+        for (float x = -1; x <= 1; x += 0.25f) for (float y = -0.8f; y <= 0.8f; y += 0.2f) {
+            std::vector<glm::vec2> shifts;
+            for (size_t v = 0; v < places.size(); ++v) {
+                const glm::vec4 p(x, y, kWall, 1);
+                const glm::vec2 now = places[v].At(glm::vec3(places[v].to_camera * p)), right = PhotoPlace(real[v]).At(glm::vec3(PhotoPlace(real[v]).to_camera * p));
+                if (right.x > 20 && right.y > 20 && right.x < 460 && right.y < 620) shifts.push_back(now - right);
+            }
+            glm::vec2 mean(0);
+            for (const glm::vec2& s : shifts) mean += s / (float)shifts.size();
+            for (const glm::vec2& s : shifts) sum += glm::dot(s - mean, s - mean), ++count;
+        }
+        return std::sqrt(sum / count);
+    };
+    std::vector<PhotoPlace> places, before;
+    for (const View& view : views) before.emplace_back(view);
+    AlignPhotos(scene, views, load, [](int) {}, places);
+    printf("  photos disagree by %.2f pixels, %.2f before\n", apart(places), apart(before));
+    CHECK(apart(places) < 0.4 * apart(before));
+}
+
+static void TestBrokenPhotos() {
+    printf("missing and broken photos\n");
+    const Mesh scene = Scene();
+    std::vector<View> views = Cameras();
+    TextureSettings settings;
+    settings.page_size = 1024;
+    TexturedMesh out;
+    views[0].width = views[0].height = 0;  // left out by the caller
+    CHECK(MakeTextures(scene, views, settings, [&](int v, int shrink, Photo& photo) {
+        CHECK(v != 0);
+        if (v == 3) return false;                   // can't be read
+        photo = Take(views[v], shrink);
+        if (v == 5) photo = Photo();                // nothing in it
+        return true;
+    }, kQuiet, out));
+    CHECK(Sound(out, scene.triangles.size()));
+    for (int v : out.view) CHECK(v != 0 && v != 3 && v != 5);
+    CHECK(Error(out) < 4);
+
+    // breaks after it was chosen: its triangles still get about the right colour
+    CHECK(MakeTextures(scene, views, settings, [&](int v, int shrink, Photo& photo) {
+        if (shrink == 1 && v == 4) return false;
+        photo = Take(views[v], shrink);
+        if (shrink == 1 && v == 2) photo.width = photo.height = 5, photo.rgb.resize(75);
+        return true;
+    }, kQuiet, out));
+    CHECK(Sound(out, scene.triangles.size()));
+    CHECK(Error(out) < 25);
+
+    // no photo at all
+    CHECK(MakeTextures(scene, views, settings, [](int, int, Photo&) { return false; }, kQuiet, out));
+    CHECK(Sound(out, scene.triangles.size()));
+    CHECK(MakeTextures(scene, {}, settings, [](int, int, Photo&) { return false; }, kQuiet, out));
+    CHECK(Sound(out, scene.triangles.size()) && Texel(out, 0).a == 255);
+    CHECK(!MakeTextures(Mesh(), views, settings, [](int, int, Photo&) { return false; }, kQuiet, out));
+}
+
+static void TestFewPages() {
+    printf("little room\n");
+    const Mesh scene = Scene();
+    const std::vector<View> views = Cameras();
+    TextureSettings settings;
+    settings.page_size = 256;
+    settings.max_pages = 1;
+    TexturedMesh out;
+    CHECK(MakeTextures(scene, views, settings, [&](int v, int shrink, Photo& photo) { photo = Take(views[v], shrink); return true; }, kQuiet, out));
+    CHECK(out.pages.size() == 1 && Sound(out, scene.triangles.size()));
+    printf("  one pixel is %.0f mm, error %.1f\n", out.texel * 1000, Error(out));
+    CHECK(Error(out) < 12);
+}
+
+static void TestPack() {
+    printf("pages\n");
+    std::mt19937 random(5);
+    std::vector<Shape> shapes;
+    size_t cells = 0;
+    for (int i = 0; i < 400; ++i) {
+        Shape shape;
+        shape.width = 1 + random() % (i < 10 ? 100 : 20);
+        shape.height = 1 + random() % (i < 10 ? 100 : 20);
+        shape.used.resize(shape.width * shape.height);
+        for (int y = 0; y < shape.height; ++y) for (int x = 0; x < shape.width; ++x)  // triangles and boxes
+            cells += shape.used[y * shape.width + x] = i % 2 || x * shape.height <= y * shape.width;
+        shapes.push_back(shape);
+    }
+    std::vector<Place> places;
+    CHECK(Pack(shapes, 200, 4, places));
+    std::map<int, std::vector<int>> pages;
+    bool overlap = false, outside = false;
+    for (size_t i = 0; i < shapes.size(); ++i) {
+        std::vector<int>& page = pages[places[i].page];
+        page.resize(200 * 200);
+        for (int y = 0; y < shapes[i].height; ++y) for (int x = 0; x < shapes[i].width; ++x) {
+            if (!shapes[i].used[y * shapes[i].width + x]) continue;
+            const int px = places[i].x + x, py = places[i].y + y;
+            if (px < 0 || py < 0 || px >= 200 || py >= 200) { outside = true; continue; }
+            overlap = overlap || page[py * 200 + px]++;
+        }
+    }
+    CHECK(!overlap);
+    CHECK(!outside);
+    printf("  %zu cells on %zu pages of 40000\n", cells, pages.size());
+    CHECK(pages.size() <= cells / 40000 / 0.75 + 1);
+    CHECK(!Pack(shapes, 200, 1, places) || cells < 40000);
+    CHECK(!Pack({Shape{201, 1, std::vector<uint8_t>(201, 1)}}, 200, 4, places));
+}
+
+static void TestSimplify() {
+    printf("fewer triangles\n");
+    // a ball
+    std::vector<glm::vec3> corners;
+    const int n = 60;
+    const auto at = [&](int i, int j) {
+        const float a = 2 * 3.14159265f * (j % n) / n, b = 3.14159265f * i / n;
+        return i == 0 ? glm::vec3(0, 0, 1) : i == n ? glm::vec3(0, 0, -1) : glm::vec3(std::sin(b) * std::cos(a), std::sin(b) * std::sin(a), std::cos(b));
+    };
+    for (int i = 0; i < n; ++i) for (int j = 0; j < n; ++j) {
+        if (i > 0) corners.insert(corners.end(), {at(i, j), at(i + 1, j), at(i, j + 1)});
+        if (i < n - 1) corners.insert(corners.end(), {at(i, j + 1), at(i + 1, j), at(i + 1, j + 1)});
+    }
+    const Mesh ball = Weld(corners), small = Simplify(ball, 5);
+    printf("  ball: %zu -> %zu vertices\n", ball.vertices.size(), small.vertices.size());
+    CHECK(small.vertices.size() < ball.vertices.size() / 4);
+    std::map<std::pair<uint32_t, uint32_t>, int> edges;
+    for (const glm::uvec3& t : small.triangles) for (int k = 0; k < 3; ++k) ++edges[{t[k], t[(k + 1) % 3]}];
+    bool closed = true;
+    for (const auto& e : edges) closed = closed && e.second == 1 && edges.count({e.first.second, e.first.first});
+    CHECK(closed);
+    float worst = 0, inward = 0;
+    for (size_t i = 0; i < small.vertices.size(); ++i) {
+        worst = std::max(worst, std::fabs(glm::length(small.vertices[i]) - 1));
+        inward = std::max(inward, -glm::dot(small.normals[i], small.vertices[i]));
+    }
+    CHECK(worst < 0.02f);
+    CHECK(inward == 0);
+
+    // a flat piece keeps its outline
+    corners.clear();
+    Grid(corners, {0, 0}, {1, 1}, 0, 30, 30);
+    const Mesh flat = Simplify(Weld(corners), 10);
+    double area = 0;
+    for (const glm::uvec3& t : flat.triangles) area += 0.5 * glm::length(glm::cross(flat.vertices[t.y] - flat.vertices[t.x], flat.vertices[t.z] - flat.vertices[t.x]));
+    printf("  square: %zu vertices, area %.4f\n", flat.vertices.size(), area);
+    CHECK(std::fabs(area - 1) < 0.001);
+    CHECK(flat.vertices.size() < 200);
+
+    // joining
+    const Mesh joined = Weld({{0, 0, 0}, {1, 0, 0}, {0, 1, 0}, {1, 0, 0}, {1, 1, 0}, {0, 1, 0}, {5, 5, 5}, {5, 5, 5}, {6, 6, 6}});
+    CHECK(joined.vertices.size() == 4 && joined.triangles.size() == 2);
+}
+
+static void TestFile() {
+    printf("files\n");
+    TexturedMesh mesh;
+    mesh.vertices = {{0, 0, 0}, {1, 0, 0}, {0, 1, 0}, {1, 1, 0}};
+    mesh.normals.assign(4, {0, 0, 1});
+    mesh.uvs = {{0.1f, 0.1f}, {0.2f, 0.1f}, {0.1f, 0.2f}, {0.5f, 0.5f}, {0.6f, 0.6f}, {0.5f, 0.6f}};
+    mesh.triangles = {{0, 1, 2}, {1, 3, 2}};
+    mesh.uv_triangles = {{0, 1, 2}, {3, 4, 5}};
+    mesh.page = {0, 1};
+    mesh.pages.resize(2);
+    const std::string path = "texture_test.obj";
+    CHECK(PageName("a/b.c.obj", 1) == "b.c_1.png");
+    CHECK(WriteObj(mesh, path, glm::mat3(0, 0, -1, 0, 1, 0, 1, 0, 0)));
+    std::FILE* file = std::fopen(path.c_str(), "r");
+    std::string text;
+    char line[200];
+    while (file && std::fgets(line, sizeof(line), file)) text += line;
+    if (file) std::fclose(file);
+    CHECK(text.find("mtllib texture_test.mtl\n") == 0);
+    CHECK(text.find("v 0.000000 0.000000 -1.000000\n") != std::string::npos);  // (1, 0, 0), turned
+    CHECK(text.find("usemtl texture_test_0\nf 1/1/1 2/2/2 3/3/3\nusemtl texture_test_1\nf 2/4/2 4/5/4 3/6/3\n") != std::string::npos);
+    CHECK(!WriteObj(mesh, "no/such/folder/x.obj"));
+    std::remove(path.c_str());
+    std::remove("texture_test.mtl");
+}
+
+int main(int argc, char** argv) {
+    const std::pair<const char*, void (*)()> tests[] = {{"colours", TestColours}, {"exposure", TestExposure}, {"places", TestPlaces},
+        {"broken", TestBrokenPhotos}, {"few", TestFewPages}, {"pack", TestPack}, {"simplify", TestSimplify}, {"file", TestFile}};
+    for (const auto& test : tests) if (argc < 2 || !std::strcmp(argv[1], test.first)) test.second();
+    printf(failures ? "%d checks FAILED\n" : "all tests passed\n", failures);
+    return failures ? 1 : 0;
+}
