@@ -75,6 +75,9 @@ and only during step 1.
    sharpness. Comparing it only with the photos just before and after it failed when the phone turned fast: all of them were blurred alike.
    One number per photo, not per place: on plain surfaces noise would win. A photo with too few such places (nothing to see on them, or
    no other photo) is rated by how fast the phone turned and moved.
+   Grain is no detail: places with less to see than a limit don't count, and the limit grows with the grain measured in the photo.
+   Where the mesh ends in front of a triangle, a missing part of it may cover the triangle in the photo without anybody knowing. Such a photo
+   has less say in what the usual colour is.
 3. **Even out the brightness** of the photos: one factor per photo and colour (`View::gain` can give a known one).
 4. **Choose** one photo per triangle, so that good photos win and seams stay short.
 5. **Hide the seams**: small colour corrections that fade out over each piece, and a short blend between both photos.

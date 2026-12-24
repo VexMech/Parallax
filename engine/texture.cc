@@ -23,6 +23,8 @@ const float kFarDepth = 1.5f;         // m; at this distance a photo counts half
 const float kOwnDepth = 0.015f;       // m; the mesh may be this much in front of itself, as it is drawn in pixels
 const float kInFront = 0.05f;         // m; something this much nearer, right beside a triangle, may cover it in the photo
 const int kBeside = 8;                // pixels of the depth image
+const int kOpenCell = 10;             // pixels of the depth image; the ends of the mesh are found in cells of this size ...
+const int kOpenCells = 5;             // ... and up to so many cells beside them something may be missing in the mesh
 const float kLarge = 0.1f;            // m; in triangles with longer edges more places are looked at, this far apart / 2
 const float kPartHidden = 0.1f;       // how much a photo counts that doesn't show all of a triangle
 const float kFast = 0.52f;            // rad/s; a photo taken while turning this fast (30 degrees/s) counts half ...
@@ -30,9 +32,11 @@ const float kUsualDepth = 1.0f;       // m; ... or while moving as fast as that 
 const size_t kRated = 20000;          // about so many triangles spread over the mesh say how sharp the photos are
 const int kWindow = 48;               // pixels of the photo to each side, around each of them
 const float kNotFlat = 0.35f;         // cosine; photos seeing them from flatter are not rated there
-const float kNoise = 0.07f;           // of the brightness (log) from pixel to pixel; places with less to see than that say nothing
+const float kNoise = 0.07f;           // of the brightness (log) from pixel to pixel; places with less to see than that say nothing ...
+const float kGrain = 0.028f;          // ... and in a photo with more grain than this the limit grows with it
 const size_t kPlaces = 20;            // a photo is rated by at least so many
 const float kAgree = 25;              // a photo whose colour differs this much from the others' counts half
+const float kDoubt = 0.25f;           // a doubtful photo counts this much when the usual colour is found
 const float kSeamCost = 0.03f;        // m; a seam of 1 m is as bad as this many m2 with a useless photo
 const int kRounds = 40;               // of choosing
 
@@ -57,6 +61,7 @@ const int kNone = -1;
 struct Choice {
     uint16_t view;
     uint8_t colour[3];  // of the triangle in this photo
+    bool doubtful;      // it may show something in front that is missing in the mesh
     float quality;      // 0..1
 };
 
@@ -84,8 +89,9 @@ glm::vec3 Sample(const Photo& photo, float x, float y) {
            (Pixel(photo, x0, y0 + 1) * (1 - fx) + Pixel(photo, x0 + 1, y0 + 1) * fx) * fy;
 }
 
-// Sums of the squared slopes of the brightness (along x, along y, both) over all pixels above and left of each.
-void SumSlopes(const Photo& photo, std::vector<glm::dvec3>& sums) {
+// Sums of the squared slopes of the brightness (along x, along y, both) over all pixels above and left of each. Returns the
+// grain: the usual difference of a pixel from what its neighbours let expect. Edges and shades hardly count there.
+float SumSlopes(const Photo& photo, std::vector<glm::dvec3>& sums) {
     const int w = photo.width, h = photo.height;
     std::vector<float> grey((size_t)w * h);
     for (size_t i = 0; i < grey.size(); ++i) {
@@ -102,6 +108,14 @@ void SumSlopes(const Photo& photo, std::vector<glm::dvec3>& sums) {
             sums[(size_t)(y + 1) * (w + 1) + x + 1] = sums[(size_t)y * (w + 1) + x + 1] + row;
         }
     }
+    std::vector<float> off;
+    for (int y = 1; y + 1 < h; ++y) for (int x = 1; x + 1 < w; ++x) {
+        const float *p = &grey[(size_t)y * w + x], *a = p - w, *b = p + w;
+        off.push_back(std::fabs(4 * p[0] - 2 * (p[-1] + p[1] + a[0] + b[0]) + a[-1] + a[1] + b[-1] + b[1]));
+    }
+    if (off.empty()) return 0;
+    std::nth_element(off.begin(), off.begin() + off.size() / 2, off.end());
+    return off[off.size() / 2] / (6 * 0.6745f);  // as a standard deviation
 }
 
 // Calls f(x, y, weights of the corners) for every pixel whose centre is in the triangle or at most `margin` beside it.
@@ -183,6 +197,32 @@ public:
         return true;
     }
 
+    // Where the mesh ends: edges of only one triangle that this photo sees.
+    void FindOpen(const std::vector<glm::uvec2>& edges) {
+        const int w = width_ / kOpenCell + 1, h = height_ / kOpenCell + 1;
+        std::vector<float> ends((size_t)w * h, 0);
+        for (const glm::uvec2& edge : edges) {
+            const glm::vec3 a = seen_[edge.x], b = seen_[edge.y];
+            if (!(a.z > kNearest && b.z > kNearest)) continue;
+            const int n = std::min(1000, 1 + (int)std::min(1000.0f, glm::distance(OnDepth(a), OnDepth(b)) * 2 / kOpenCell));
+            for (int i = 0; i <= n; ++i) {
+                const glm::vec3 q = glm::mix(a, b, (float)i / n);
+                const glm::vec2 on = OnDepth(q);
+                if (!(on.x >= 0 && on.y >= 0 && on.x < width_ && on.y < height_) || Hidden(q, 1)) continue;
+                float& end = ends[(size_t)((int)on.y / kOpenCell) * w + (int)on.x / kOpenCell];
+                if (end <= 0 || q.z < end) end = q.z;
+            }
+        }
+        open_ = NearestAround(ends, w, h, kOpenCells);
+    }
+
+    // Does the mesh end near it, in front of it? Then a missing part of the mesh may cover it in the photo.
+    bool MaybeCovered(const glm::vec3* p, float cosine) const {
+        const glm::ivec2 at = At(p[3]);
+        const float end = open_[(size_t)(at.y / kOpenCell) * (width_ / kOpenCell + 1) + at.x / kOpenCell];
+        return end > 0 && end < p[3].z - kInFront - kOpenCells * kOpenCell * p[3].z / small_.fx * Slope(cosine);
+    }
+
     void FindNearest() { nearest_ = NearestAround(depth_, width_, height_, kBeside); }  // makes Covered faster for many triangles
 
     // Is there something nearer right beside it, that could cover it if the shape or the photo's place is a little wrong?
@@ -203,8 +243,10 @@ public:
 
 private:
     static float Slope(float cosine) { return std::sqrt(1 - cosine * cosine) / cosine; }
+    glm::vec2 OnDepth(const glm::vec3& p) const { return {small_.fx * p.x / p.z + small_.cx, small_.fy * p.y / p.z + small_.cy}; }
     glm::ivec2 At(const glm::vec3& p) const {
-        return {ToInt(std::round(small_.fx * p.x / p.z + small_.cx), 0, width_ - 1), ToInt(std::round(small_.fy * p.y / p.z + small_.cy), 0, height_ - 1)};
+        const glm::vec2 on = OnDepth(p);
+        return {ToInt(std::round(on.x), 0, width_ - 1), ToInt(std::round(on.y), 0, height_ - 1)};
     }
     bool Hidden(const glm::vec3& q, float cosine) const {
         const glm::ivec2 at = At(q);
@@ -217,7 +259,7 @@ private:
     Camera small_;
     int width_, height_;
     std::vector<glm::vec3> seen_;
-    std::vector<float> depth_, nearest_;
+    std::vector<float> depth_, nearest_, open_;
 };
 
 class Texturer {
@@ -329,6 +371,7 @@ private:
     const std::vector<PhotoPlace>& places_;  // of the views
     std::vector<float> area_;              // of each triangle (m2)
     std::vector<Edge> edges_;              // between exactly two triangles
+    std::vector<glm::uvec2> open_;         // vertices of the edges with only one: the mesh ends there
     std::vector<int> beside_;              // three per triangle: the edges to its neighbours, or kNone
     std::vector<Choice> choices_;          // kChoices per triangle
     std::vector<uint8_t> used_;            // how many of them
@@ -365,6 +408,7 @@ void Texturer::FindEdges() {
     beside_.assign(count_ * 3, kNone);
     for (size_t i = 0, j; i < halves.size(); i = j) {
         for (j = i; j < halves.size() && halves[j].key == halves[i].key;) ++j;
+        if (j - i == 1) open_.push_back({(uint32_t)(halves[i].key >> 32), (uint32_t)halves[i].key});
         if (j - i != 2) continue;
         for (size_t k = i; k < j; ++k) beside_[halves[k].triangle * 3 + halves[k].corner] = (int)edges_.size();
         edges_.push_back({halves[i].triangle, halves[i + 1].triangle, (uint32_t)(halves[i].key >> 32), (uint32_t)halves[i].key});
@@ -413,7 +457,7 @@ std::vector<float> Texturer::Sharpness() {
         const View& view = views_[v];
         if (view.width <= 0 || view.height <= 0) continue;
         if (!load_(v, kLookShrink, photo) || photo.width <= 0 || photo.height <= 0) continue;
-        SumSlopes(photo, slopes);
+        const float noise = kNoise * std::max(1.0f, SumSlopes(photo, slopes) / kGrain);
         const Sight sight(mesh_, view, places_[v]);
         const glm::vec2 look((float)photo.width / view.width, (float)photo.height / view.height);
         for (size_t t = 0; t < count_; t += every) {
@@ -427,7 +471,7 @@ std::vector<float> Texturer::Sharpness() {
             const glm::dvec3 m = (sum(x1, y1) - sum(x0, y1) - sum(x1, y0) + sum(x0, y0)) / ((x1 - x0) * (double)(y1 - y0));
             const float per = view.camera.fx * look.x / p[3].z * cosine;  // pixels per metre
             // a photo smeared in one direction keeps the slopes across it: both directions count
-            ratings.push_back({(uint32_t)t, (uint16_t)v, 2 * (float)std::sqrt(std::max(0.0, m.x * m.y - m.z * m.z)) * per * per, kNoise * kNoise * per * per});
+            ratings.push_back({(uint32_t)t, (uint16_t)v, 2 * (float)std::sqrt(std::max(0.0, m.x * m.y - m.z * m.z)) * per * per, noise * noise * per * per});
         }
     }
     std::stable_sort(ratings.begin(), ratings.end(), [](const Rating& a, const Rating& b) { return a.triangle < b.triangle; });
@@ -467,6 +511,7 @@ void Texturer::Look() {
         const PhotoPlace& place = places_[v];
         Sight sight(mesh_, view, place);
         sight.FindNearest();
+        sight.FindOpen(open_);
         const glm::vec2 look((float)photo.width / view.width, (float)photo.height / view.height);
 
         for (size_t t = 0; t < count_; ++t) {
@@ -477,6 +522,7 @@ void Texturer::Look() {
             const float far = p[3].z / kFarDepth;
             Choice choice;
             choice.view = (uint16_t)v;
+            choice.doubtful = sight.MaybeCovered(p, cosine);
             choice.quality = cosine * cosine / (1 + far * far) * sharp[v] * sharp[v] * clear * whole;
             Choice* list = First(t);
             Choice* to = list + used_[t];
@@ -542,7 +588,8 @@ void Texturer::EvenOutPhotos() {
     }
 }
 
-// Something moved, stood in the way or reflected: photos that show another colour than most count less.
+// Something moved, stood in the way or reflected: photos that show another colour than most count less. What most show is
+// decided mainly by the photos that nothing missing in the mesh can cover.
 void Texturer::CompareColours() {
     std::vector<std::pair<float, float>> values;
     for (size_t t = 0; t < count_; ++t) {
@@ -553,8 +600,8 @@ void Texturer::CompareColours() {
             values.clear();
             float all = 0;
             for (int k = 0; k < used_[t]; ++k) {
-                values.emplace_back(Colour(list[k])[channel], list[k].quality);
-                all += list[k].quality;
+                values.emplace_back(Colour(list[k])[channel], list[k].quality * (list[k].doubtful ? kDoubt : 1));
+                all += values.back().second;
             }
             std::sort(values.begin(), values.end());
             float sum = 0;
