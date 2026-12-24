@@ -25,6 +25,7 @@ public:
 
     explicit LiveScan(const Settings& settings) : settings_(settings), engine_(new Engine(settings)) {}
     float Voxel() const { return settings_.voxel; }
+    const Engine& Map() const { return *engine_; }
 
     // Fuses one frame and returns the new meshes of the blocks it changed. Empty: it had no depth in range, or
     // changed nothing, and need not be kept.

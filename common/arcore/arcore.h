@@ -70,6 +70,11 @@ namespace oc {
         // Recording state from the caller; until it is called, WillFuse() infers it.
         void SetRecording(bool on) { recording_ = on ? 1 : 0; }
 
+        // The scan waits until the position is sure again (for the message).
+        void SetWaiting(bool on) { waiting_ = on; }
+
+        bool IsTracking() { return tracking_state_ == AR_TRACKING_STATE_TRACKING; }
+
         Mesh GetFace(glm::mat4 matrix) { UpdateFace(matrix); return face_mesh; };
 
         static int GetHint();
@@ -156,6 +161,7 @@ namespace oc {
 
         // the scanning message, and what else the log says about the raw depth
         Guidance guidance_;
+        bool waiting_ = false;
         float depth_coverage = 0;    // share of confident raw pixels in fresh frames, smoothed
         float fresh_rate = 0;        // fresh raw depth frames per second, smoothed
         int64_t cpu_image_ns_ = -1;          // frame whose colour came from the CPU image

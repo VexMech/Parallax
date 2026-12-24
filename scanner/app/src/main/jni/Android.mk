@@ -59,6 +59,7 @@ LOCAL_SRC_FILES := ../../../../../common/arcore/arcore.cc \
                    ../../../../../engine/live.cc \
                    ../../../../../engine/mesh.cc \
                    ../../../../../engine/photo_align.cc \
+                   ../../../../../engine/position.cc \
                    ../../../../../engine/simplify.cc \
                    ../../../../../engine/texture.cc \
                    ../../../../../engine/texture_file.cc \

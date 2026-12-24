@@ -15,7 +15,8 @@ namespace oc {
         HINT_TURNING = 2,           // the camera turns, and no new depth comes: that needs sideways motion
         HINT_FEW_FEATURES = 3,      // ARCore: insufficient features
         HINT_DARK = 4,              // ARCore: insufficient light
-        HINT_LITTLE_DEPTH = 5       // few confident raw depth pixels
+        HINT_LITTLE_DEPTH = 5,      // few confident raw depth pixels
+        HINT_WAITING = 6            // the scan can't go on by itself after the position was lost
     };
 
     // Which message to show. Call Update() with every camera frame. Needs no ARCore, so that
@@ -26,6 +27,7 @@ namespace oc {
             int64_t time_ns = 0;
             bool tracking = false;
             ScanHint failure = HINT_NONE;   // what ARCore says while it does not track
+            bool waiting = false;           // the scan waits until the position is sure again
             bool uses_depth = true;
             bool new_depth = false;         // a raw depth image that was not there before
             float coverage = 0;             // share of confident pixels in the raw depth images, smoothed
@@ -61,6 +63,7 @@ namespace oc {
         static constexpr int64_t kNoDepth = 600 * kMs;      // no new raw depth image for so long, and ...
         static constexpr float kTurned = 5;                 // ... turned by so many degrees since the last one
         static constexpr float kStill = 5;                  // degrees/s; a hand that holds still is slower
+        static constexpr int64_t kWaiting = 3000 * kMs;     // the scan mostly goes on by itself before that
         static constexpr int64_t kShowAfter = 500 * kMs;    // a reason must last before its message comes
         static constexpr int64_t kHideAfter = 800 * kMs;    // more than kNoDepth: one depth image hides nothing
         static constexpr int64_t kShowAtLeast = 1500 * kMs; // time to read it, before nothing or another one
@@ -70,6 +73,9 @@ namespace oc {
         }
 
         void Move(const Frame& f) {
+            // counted from when ARCore has nothing to complain about any more
+            const bool failure = !f.tracking && (f.failure != HINT_NONE);
+            if (!f.waiting || failure || (waiting_since_ == 0)) waiting_since_ = f.time_ns;
             if (!f.tracking) {
                 tracking_since_ = 0;
                 return;
@@ -91,7 +97,9 @@ namespace oc {
         }
 
         ScanHint Wanted(const Frame& f) const {
-            if (!f.tracking) return f.failure;
+            if (!f.tracking && (f.failure != HINT_NONE)) return f.failure;
+            if (f.waiting) return f.time_ns - waiting_since_ >= kWaiting ? HINT_WAITING : HINT_NONE;
+            if (!f.tracking) return HINT_NONE;
             const bool no_depth = f.uses_depth && (f.time_ns - depth_time_ >= kNoDepth);
             if (no_depth && (Degrees(f.rotation, turned_from_) >= kTurned)) return HINT_TURNING;
             if ((angular_speed_ > 50.0f) || (linear_speed_ > 0.6f)) return HINT_TOO_FAST;
@@ -104,6 +112,7 @@ namespace oc {
         Frame last_;                                    // the last one with tracking
         float angular_speed_ = 0, linear_speed_ = 0;
         int64_t tracking_since_ = 0;                    // 0: not tracking
+        int64_t waiting_since_ = 0;
         int64_t depth_time_ = 0;                        // when the last new raw depth image came
         glm::quat turned_from_ = glm::quat(1, 0, 0, 0); // the rotation at that time
         ScanHint wanted_ = HINT_NONE, shown_ = HINT_NONE;

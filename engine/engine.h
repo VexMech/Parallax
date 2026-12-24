@@ -115,6 +115,14 @@ public:
     // the map a single triangle can come late.
     std::vector<BlockMesh> MeshChangedBlocks();
 
+    // How a frame fits to the map from a camera pose, without fusing it: looks at every third point in both directions.
+    struct Fit {
+        int points = 0;  // looked at
+        int known = 0;   // of them where the map has seen something, a surface or free space
+        int close = 0;   // of them on a surface: at most 9 cm from it, 6 cm with 2 cm voxels
+    };
+    Fit Compare(const DepthMap& depth, const glm::mat4& camera_to_world) const;
+
     // Everything as one mesh with shared vertices; connected pieces smaller than min_piece_area (m2)
     // are left out. Call it while no frame is being fused, or block borders may not match. Takes the whole
     // map into memory, whatever max_blocks says.

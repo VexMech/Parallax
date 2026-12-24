@@ -17,6 +17,7 @@ public final class ScanGuidance {
   static final int HINT_FEW_FEATURES = 3;
   static final int HINT_DARK = 4;
   static final int HINT_LITTLE_DEPTH = 5;
+  static final int HINT_WAITING = 6;
 
   private ScanGuidance() {}
 
@@ -46,6 +47,8 @@ public final class ScanGuidance {
       case HINT_LITTLE_DEPTH:
         reason = r.getString(R.string.hint_little_depth);
         break;
+      case HINT_WAITING:
+        return r.getString(R.string.jump);
       default:
         return "";
     }

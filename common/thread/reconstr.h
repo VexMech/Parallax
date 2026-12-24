@@ -9,6 +9,7 @@
 #include <data/frames.h>
 #include <editor/selector.h>
 #include <live.h>
+#include <position.h>
 #include <tango/retango.h>
 #include <thread/errors.h>
 #include <thread/scene.h>
@@ -32,7 +33,7 @@ namespace oc {
 
     class Reconstruction {
     public:
-        enum ReconstructionThread { DUMMY, POSE_CORRECTION, RECONSTRUCTION };
+        enum ReconstructionThread { DUMMY, POSE_CORRECTION, RECONSTRUCTION, POSITION_CHECK };
 
         struct CVDescription {
             std::vector< cv::KeyPoint > keypoints;
@@ -59,6 +60,14 @@ namespace oc {
         void Setup(double res, double dmin, double dmax, int noise, bool holesFilling,
                    bool poseCorrection, bool clearing, std::string dataset_path);
         void SetPhotoMode(bool on);
+        /** Records or not, because the user said so: the scan does not go on by itself any more. */
+        void SetRecording(bool on);
+        /** The camera is not where it was, or ARCore does not know where: stops recording. With `can_check` it goes
+         *  on by itself as soon as POSITION_CHECK jobs find that the position is right. Call with binder_ and
+         *  render_mutex_ taken. */
+        void PositionLost(bool can_check);
+        /** The app goes to the background: the same. Takes binder_ itself. */
+        void Pause(bool can_check);
         /** Runs one frame job on the worker. Call with binder_ taken; the job gives
          *  it back when it ends (or Start does, if the frame has to be dropped). */
         void Start(ReconstructionThread thread);
@@ -103,11 +112,14 @@ namespace oc {
         bool holes_filling;
         bool photo_mode;
         bool pose_correction;
-        bool t3dr_is_running_;
+        std::atomic<bool> t3dr_is_running_;
+        //was recording when the position was lost: goes on once it is sure (never together with the above)
+        std::atomic<bool> waiting_;
+        parallax::PositionCheck position_check;     // binder_
         //tracking
         std::string event_;
         std::string progress_;
-        std::atomic<bool> jumped;
+        std::atomic<bool> recording_changed;        // not by the user: Main has to show it
         std::atomic<bool> paused;
         std::atomic<bool> tracked;
         std::atomic<bool> lost;

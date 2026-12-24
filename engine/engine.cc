@@ -240,6 +240,33 @@ void Engine::Update(Block& block, const DepthMap& depth, const ColourImage& colo
             }
 }
 
+Engine::Fit Engine::Compare(const DepthMap& depth, const glm::mat4& camera_to_world) const {
+    Fit fit;
+    const float close = std::min(0.75f, 0.09f / settings_.truncation);  // part of the stored band
+    std::lock_guard<std::mutex> lock(mutex_);
+    const Camera& c = depth.camera;
+    const Block* block = nullptr;
+    BlockIndex last = kNoBlock;
+    for (int v = 0; v < depth.height; v += 3) {
+        for (int u = 0; u < depth.width; u += 3) {
+            const float d = depth.depth[v * depth.width + u];
+            if (!Usable(d, depth.weight[v * depth.width + u]) || d > settings_.max_depth) continue;
+            fit.points++;
+            const glm::vec3 point(camera_to_world * glm::vec4((u - c.cx) / c.fx * d, (v - c.cy) / c.fy * d, d, 1.0f));
+            const glm::ivec3 voxel(glm::floor(point / settings_.voxel + 0.5f));  // the nearest one
+            const BlockIndex index(glm::floor(glm::vec3(voxel) / (float)kSide));
+            if (index != last) block = Find(last = index);
+            if (!block) continue;
+            const glm::ivec3 at = voxel - index * kSide;
+            const int i = Block::At(at.x, at.y, at.z);
+            if (block->weight[i] <= 0) continue;
+            fit.known++;
+            fit.close += std::fabs(block->tsdf[i]) <= close;
+        }
+    }
+    return fit;
+}
+
 void Engine::Clear() {
     std::lock_guard<std::mutex> lock(mutex_);
     for (const auto& entry : blocks_) changed_.insert(entry.first);

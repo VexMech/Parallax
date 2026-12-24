@@ -1461,10 +1461,11 @@ namespace oc {
     void ARCore::UpdateGuidance() {
         Guidance::Frame frame;
         frame.time_ns = frame_timestamp_ns;
-        frame.tracking = tracking_state_ == AR_TRACKING_STATE_TRACKING;
+        frame.tracking = IsTracking();
         if (tracking_failure_ == AR_TRACKING_FAILURE_REASON_EXCESSIVE_MOTION) frame.failure = HINT_TOO_FAST;
         if (tracking_failure_ == AR_TRACKING_FAILURE_REASON_INSUFFICIENT_FEATURES) frame.failure = HINT_FEW_FEATURES;
         if (tracking_failure_ == AR_TRACKING_FAILURE_REASON_INSUFFICIENT_LIGHT) frame.failure = HINT_DARK;
+        frame.waiting = waiting_;
         frame.uses_depth = useDepth;
         frame.position = glm::vec3(sensor_pose_[3]);    // of the physical camera
         frame.rotation = glm::quat_cast(glm::mat3(sensor_pose_));

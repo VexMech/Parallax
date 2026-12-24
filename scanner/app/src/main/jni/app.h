@@ -49,7 +49,10 @@ namespace oc {
         void OnSurfaceCreated();
 
         bool AnimFinished();
-        bool DidARJump();
+        /** The recording started or stopped, not by the user (tells it once). */
+        bool DidRecordingChange();
+        /** 0: paused, 1: recording, 2: waiting until the position is sure, to go on recording */
+        int GetRecordingState();
         float GetView(int axis);
         float GetDistance(float x1, float y1, float x2, float y2);
         float GetFloorLevel(float x, float y, float z);
@@ -73,6 +76,8 @@ namespace oc {
 
     private:
         TextureOptions textureOptions_;
+        /** Can the scan go on by itself after the position was lost? Needs ARCore's depth. */
+        bool CanCheckPosition();
         void CapturePendingFrame();
         void DropPendingFrame();
         void LogDrawStats(const struct timespec& t0);
@@ -90,6 +95,8 @@ namespace oc {
             glm::mat4 viewmat;
         };
         PendingFrame pending_;
+        bool positionOk_ = false;                // in the last frame (GL thread)
+        bool positionLost_ = false;              // since the worker was free the last time (GL thread)
         std::atomic<bool> dropPending_{false};   // set by Clear/Save, done by the GL thread
         int pendingCaptured_ = 0, pendingUsed_ = 0, pendingReplaced_ = 0;
         // ArSession calls outside render_mutex_ (Process) against Clear/OnPause/resize.

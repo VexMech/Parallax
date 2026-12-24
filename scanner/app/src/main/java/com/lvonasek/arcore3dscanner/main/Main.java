@@ -109,9 +109,9 @@ public class Main extends AbstractActivity implements View.OnClickListener,
   boolean mRecording = false;
   float mCameraRecordYaw = 0;
 
-  /** True while the scan is recording (used for the scanning hint). */
+  /** True while the scan is recording, or waits to go on by itself (used for the scanning hint). */
   boolean isRecording() {
-    return m3drRunning && JNI.motionTrackingMessages;
+    return !mPhotoMode && JNI.motionTrackingMessages && (JNI.getRecordingState() != JNI.PAUSED);
   }
 
   int getARMode() {
@@ -620,9 +620,9 @@ public class Main extends AbstractActivity implements View.OnClickListener,
     //pause scanning
     else if (mARBinded && (!isFaceModeOn(this) || mNotSaved)) {
       m3drRunning = false;
-      JNI.onToggleButtonClicked(m3drRunning);
-      mToggleButton.setImageResource(m3drRunning ? R.drawable.ic_pause : R.drawable.ic_record);
-      JNI.onPause();
+      if (!mPhotoMode)
+        mToggleButton.setImageResource(R.drawable.ic_record);
+      JNI.onPause(); //if it was recording, it goes on by itself after the return
     } else {
       System.exit(0);
     }
@@ -818,10 +818,14 @@ public class Main extends AbstractActivity implements View.OnClickListener,
     if (JNI.onGlSurfaceDrawFrame(face, Compass.getValue(), mViewCamera, mAnchors, grid, !mRecording)) {
       runOnUiThread(() -> mHandMotionView.setVisibility(View.GONE));
     }
-    if (JNI.didARjump()) {
-      m3drRunning = false;
-      JNI.onToggleButtonClicked(false);
-      runOnUiThread(() -> mToggleButton.setImageResource(m3drRunning ? R.drawable.ic_pause : R.drawable.ic_record));
+    if (JNI.didRecordingChange()) {
+      //the state is read on the UI thread, so that a button pressed meanwhile counts
+      runOnUiThread(() -> {
+        if (!mPhotoMode) {
+          m3drRunning = JNI.getRecordingState() == JNI.RECORDING;
+          mToggleButton.setImageResource(m3drRunning ? R.drawable.ic_pause : R.drawable.ic_record);
+        }
+      });
     }
 
     if (mRecording) {

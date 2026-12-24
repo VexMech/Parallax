@@ -136,8 +136,13 @@ public class JNI
   // Indicate that last setview was applied
   public static native boolean animFinished();
 
-  // Indicate that the motion tracking jumped
-  public static native boolean didARjump();
+  // Tells once that the recording stopped or went on by itself: the position was lost, or is sure again
+  public static native boolean didRecordingChange();
+
+  public static final int PAUSED = 0;
+  public static final int RECORDING = 1;
+  public static final int WAITING = 2; // the position was lost: records again once it is sure
+  public static native int getRecordingState();
 
   /**
    * The last error the native code reported instead of exiting (texturing failures and
