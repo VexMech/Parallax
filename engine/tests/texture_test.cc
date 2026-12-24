@@ -91,6 +91,22 @@ static Photo Blurred(const Photo& photo, int r) {
     return out;
 }
 
+// The colour of the page at a place of a triangle, given by the weights of its corners.
+static glm::vec3 PageAt(const TexturedMesh& mesh, size_t t, const glm::vec3& w) {
+    const glm::uvec3 i = mesh.uv_triangles[t];
+    const TexturePage& page = mesh.pages[mesh.page[t]];
+    const glm::vec2 uv = mesh.uvs[i.x] * w.x + mesh.uvs[i.y] * w.y + mesh.uvs[i.z] * w.z;
+    const glm::vec2 at = glm::vec2(uv.x, 1 - uv.y) * (float)page.size - 0.5f;
+    const int x = (int)at.x, y = (int)at.y;
+    const float fx = at.x - x, fy = at.y - y;
+    glm::vec3 sum(0);
+    for (int k = 0; k < 4; ++k) {
+        const uint8_t* p = &page.rgba[((size_t)(y + k / 2) * page.size + x + k % 2) * 4];
+        sum += glm::vec3(p[0], p[1], p[2]) * (k % 2 ? fx : 1 - fx) * (k / 2 ? fy : 1 - fy);
+    }
+    return sum;
+}
+
 static const TextureProgress kQuiet = [](TextureStep, int, int) {};
 
 static glm::vec4 Texel(const TexturedMesh& mesh, size_t t) {  // in the middle of a triangle
@@ -148,7 +164,11 @@ static void TestColours() {
     CHECK((int)out.pages.size() <= settings.max_pages);
     const float error = Error(out);
     printf("  %d charts, %d photos, %zu pages, error %.2f\n", out.charts, out.views_used, out.pages.size(), error);
-    CHECK(error < 3);
+    CHECK(error < 1.2f);      // half a photo pixel beside: 1.3 to 1.7
+    CHECK(out.charts < 25);   // few seams
+    size_t black = 0;         // between the pieces are the colours around them, for smaller versions of the page
+    for (const TexturePage& page : out.pages) for (size_t i = 0; i < page.rgba.size(); i += 4) black += page.rgba[i] + page.rgba[i + 1] + page.rgba[i + 2] < 60;
+    CHECK(black == 0);
     size_t unseen = 0, wrong = 0, wall = 0, wall_unseen = 0;
     for (size_t t = 0; t < out.triangles.size(); ++t) {
         const glm::vec3 p = Middle(out, t), colour(Texel(out, t));
@@ -231,6 +251,68 @@ static void TestSeams() {
     printf("  brightness changes by %.1f %% at %.0f seams, %.1f %% elsewhere\n", 100 * step[1] / count[1], count[1], 100 * step[0] / count[0]);
     CHECK(count[1] > 50);
     CHECK(step[1] / count[1] < 1.3 * step[0] / count[0] + 0.002);
+}
+
+// Every photo has its own fine stripes, which no correction of colours evens out. At a seam both photos are mixed, so the
+// page shows the same on both sides of it.
+static void TestFade() {
+    printf("photos fade into each other\n");
+    const Mesh scene = Scene();
+    const std::vector<View> views = Cameras();
+    TextureSettings settings;
+    settings.page_size = 1024;
+    settings.align = false;
+    TexturedMesh out;
+    CHECK(MakeTextures(scene, views, settings, [&](int v, int shrink, Photo& photo) {
+        photo = Take(views[v], shrink);
+        for (int y = 0; y < photo.height; ++y) for (int x = 0; x < photo.width; ++x) for (int k = 0; k < 3; ++k) {
+            uint8_t& value = photo.rgb[(size_t)(y * photo.width + x) * 3 + k];
+            value = (uint8_t)glm::clamp(value + 25 * std::sin((v % 2 ? x : y) * shrink * 0.25f + v), 0.0f, 255.0f);
+        }
+        return true;
+    }, kQuiet, out));
+    std::map<std::pair<uint32_t, uint32_t>, std::pair<size_t, int>> edges;
+    double step = 0;
+    int count = 0;
+    for (size_t t = 0; t < out.triangles.size(); ++t) for (int k = 0; k < 3; ++k) {
+        const uint32_t a = out.triangles[t][k], b = out.triangles[t][(k + 1) % 3];
+        const auto other = edges.find({b, a});
+        edges[{a, b}] = {t, k};
+        if (other == edges.end() || out.view[t] < 0 || out.view[other->second.first] < 0 || out.view[t] == out.view[other->second.first]) continue;
+        for (float along : {0.25f, 0.5f, 0.75f}) {
+            glm::vec3 here(0), there(0);
+            here[k] = 1 - along, here[(k + 1) % 3] = along;
+            there[other->second.second] = along, there[(other->second.second + 1) % 3] = 1 - along;
+            step += std::fabs(PageAt(out, t, here).g - PageAt(out, other->second.first, there).g);
+            ++count;
+        }
+    }
+    printf("  the two sides of a seam differ by %.1f\n", step / count);
+    CHECK(count > 100);
+    CHECK(step / count < 11);
+}
+
+// Something stands in front of one photo, each of them in turn.
+static void TestPasserBy() {
+    printf("something only one photo shows\n");
+    const Mesh scene = Scene();
+    const std::vector<View> views = Cameras();
+    TextureSettings settings;
+    settings.page_size = 1024;
+    settings.align = false;
+    TexturedMesh out;
+    size_t wrong = 0;
+    for (int bad = 0; bad < (int)views.size(); ++bad) {
+        CHECK(MakeTextures(scene, views, settings, [&](int v, int shrink, Photo& photo) {
+            photo = Take(views[v], shrink);
+            for (int y = 0; v == bad && y < photo.height; ++y) for (int x = photo.width / 3; x < photo.width * 2 / 3; ++x)
+                for (int k = 0; k < 3; ++k) photo.rgb[(size_t)(y * photo.width + x) * 3 + k] = k == 1 ? 10 : 240;
+            return true;
+        }, kQuiet, out));
+        for (size_t t = 0; t < out.triangles.size(); ++t) wrong += Texel(out, t).b > 200 && Texel(out, t).g < 50;
+    }
+    printf("  %zu triangles show it\n", wrong);
+    CHECK(wrong < 40);  // of all 9 times 8400
 }
 
 static void TestSharpness() {
@@ -573,7 +655,7 @@ static void TestFile() {
 }
 
 int main(int argc, char** argv) {
-    const std::pair<const char*, void (*)()> tests[] = {{"colours", TestColours}, {"exposure", TestExposure}, {"seams", TestSeams}, {"sharp", TestSharpness},
+    const std::pair<const char*, void (*)()> tests[] = {{"colours", TestColours}, {"exposure", TestExposure}, {"seams", TestSeams}, {"fade", TestFade}, {"passer", TestPasserBy}, {"sharp", TestSharpness},
         {"large", TestLargeTriangles}, {"places", TestPlaces}, {"pattern", TestPattern}, {"broken", TestBrokenPhotos}, {"needles", TestNeedles}, {"specks", TestSpecks},
         {"few", TestFewPages}, {"pack", TestPack}, {"simplify", TestSimplify}, {"file", TestFile}};
     for (const auto& test : tests) if (argc < 2 || !std::strcmp(argv[1], test.first)) test.second();

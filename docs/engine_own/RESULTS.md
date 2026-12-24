@@ -117,8 +117,10 @@ Photo, Tango3DR, ours:
 
 1. How strong it is, not whether it is right: noise and detail in the wrong place count too.
 2. Low for ours because the photos were moved. The same textures without that step get 0.27 / 0.36 / 0.31, but then neighbouring photos
-   meet less well: colour steps at seams 9.8 / 6.1 / 8.4 instead of 8.3 / 5.4 / 7.7. Bad places without it: 9.4 / 3.0 / 18.8 % instead of
-   9.2 / 4.2 / 14.9 %, so a gain in the room, but a loss at the wall.
+   meet less well: colour steps at seams 9.8 / 6.1 / 8.4 instead of 8.3 / 5.4 / 7.7. Bad places without it, up to 16 pixels beside: 9.4 / 3.0 / 18.8 %
+   instead of 9.2 / 4.2 / 14.9 %; up to 48: 3.2 / 0.5 / 4.6 % instead of 2.6 / 0.8 / 3.9 %. So moving helps the room most, the desk hardly, and
+   the wall gets slightly more bad places but smaller steps. Putting back photos that don't agree better at their new place would change
+   nothing: all 483 photos do, and their difference to the others about halves.
 3. 10 photos per scan. An older version of this table had only 4, which looked better for us.
 4. Only between triangles that a photo shows. An older version counted all; what no photo shows is smooth and made our steps look smaller
    than Tango3DR's, and its many small pieces made our seams look two to three times as long. Neither is true.
@@ -129,7 +131,9 @@ photos into place and then uses one photo per triangle.
 **Worse:**
 
 - **Seams show a little more**, most of all in the room, where the steps are also larger in comparison with other edges. The desk
-  picture shows one: a slightly bluish patch with an edge on the white door.
+  picture shows one: a slightly bluish patch with an edge on the white door. In the room it is mostly content that doesn't meet, not brightness: along
+  a seam the step changes its sign more than it stays the same (6.7 against 4.4), a tenth of the length makes 55 % of it, and it is largest between
+  photos taken long after each other (9.4, against 5.4 for the next photo). Correcting colours harder brings at most 0.3.
 - **Places that match badly** are more for ours if the picture may be 16 pixels beside, and about as many if it may be 48 (with 40, desk is worse for ours: 3.3 against 2.5 %).
   Most of them show the right thing, but beside its place, as that photo's own pose is off. Tango3DR's blur forgives that. Real errors remain: where the
   shape is wrong, one photo can show a piece of something else, for example a white strip of the door on the blue wall next to it.
