@@ -123,13 +123,13 @@ per-vertex colour). Panels: Tango3DR, then fork and supereight2 at 2 cm (band 3 
 sampling gaps of the software renderer (`tools/engine_eval/render.py`).
 
 Desk (frame 30, 0.8 m back):
-![desk](engine_comparison/desk_overview.png)
+(The pictures show a private room and are not published.)
 
 Wall, posters and keyboard (frame 45, 0.6 m back):
-![wall posters](engine_comparison/wall_posters.png)
+(The pictures show a private room and are not published.)
 
 Wall, backpack and cap on door hooks (frame 105, 0.4 m back):
-![wall thin objects](engine_comparison/wall_thin.png)
+(The pictures show a private room and are not published.)
 
 - Tango3DR (4 cm) is blocky.
 - At equal settings the two engines give very similar shapes: the drawer fronts, backpack and cap

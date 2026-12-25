@@ -2,7 +2,7 @@
 """Run the AI-depth benchmark on a phone over adb (Phase A of step 5). Touches nothing but
 /data/local/tmp/ai3d on the phone.
 
-  python tools/ml/bench_phone.py --serial RFCR80613VR --bench <dir with aibench + libc++_shared.so>
+  python tools/ml/bench_phone.py --serial <serial> --bench <dir with aibench + libc++_shared.so>
       --litert <dir with libLiteRt.so + libLiteRtClGlAccelerator.so> --models <dir> --out results.jsonl
       [--only da2s_518x294] [--configs gpu-fp16,gpu-fp32,cpu4] [--runs 20] [--thermal-seconds 120]
 

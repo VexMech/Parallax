@@ -5,7 +5,7 @@
   model to .glb and .ply there, and pulls the results back.
 
 .EXAMPLE
-  powershell -ExecutionPolicy Bypass -File tools\export_check\run.ps1 -Serial RFCR80613VR -Model scans\x\model\20261206_162110.obj -Out scans\x\export
+  powershell -ExecutionPolicy Bypass -File tools\export_check\run.ps1 -Serial <serial> -Model scans\x\model\20261206_162110.obj -Out scans\x\export
   Needs a release or debug build first (it links the libpng/libjpeg-turbo .a files that
   ndk-build left in scanner\app\build\intermediates\cxx).
 #>

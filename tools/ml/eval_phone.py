@@ -2,7 +2,7 @@
 """Runs every converted model on the frames prepared by `eval.py prep` on the phone (GPU, FP16 by
 default) and pulls the outputs back for `eval.py score`.
 
-  python tools/ml/eval_phone.py --serial RFCR80613VR --bench <dir with aibench, libc++_shared.so,
+  python tools/ml/eval_phone.py --serial <serial> --bench <dir with aibench, libc++_shared.so,
       libLiteRt.so, libLiteRtClGlAccelerator.so> --models <dir> --work <eval.py work dir> [--only da2s]
       [--precision fp16|fp32]
 

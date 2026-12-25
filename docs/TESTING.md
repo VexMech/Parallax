@@ -962,7 +962,7 @@ Error: median distance to the measured depth of every 8th frame (all frames were
 
 Better: the error and the time with AI depth. Unchanged: texture sharpness. Worse: **the open edges are about twice as long** (their share only fell
 because there are 4 to 5 times more triangles), there are more loose pieces, and many flat areas are a little rougher, more so with AI depth
-([numbers](engine_own/RESULTS.md)). Pictures, before on the left: [desk](engine_own/app_desk.png), [wall](engine_own/app_wall.png), [room](engine_own/app_room.png).
+([numbers](engine_own/RESULTS.md)).
 
 The two tables below are from 2026-12-22, before saving was rewritten. What is different now: a live scan is kept as a dataset with *every* simpler model.
 
@@ -1225,6 +1225,17 @@ Limits:
 7. While it waits: Undo (and cancel), Save (and cancel), Clear (and cancel): it stays paused. Then press record.
 8. Photo mode: take a photo, cover the camera while walking 1 m, uncover it: the message comes. Capture takes the next photo.
 9. Watch the frame rate while it waits: as smooth as while recording.
+
+#### Phone test, 2026-12-25 (S20 FE, release build with the message, the sharper textures and without Tango3DR)
+
+- Room, 615 frames in 95 s: 29.3 fps, longest frame 144 ms; rebuild 11 s, textures 139 s (425k triangles, 7 pages, 1.47 mm per pixel).
+  Lost position, 115 frames in 30 s: 29.3 fps, longest frame 94 ms; rebuild 1.4 s, textures 31 s. App memory at most 470 MB. No crash.
+- Camera covered for 3 s: the scan waited, 36 checks said "not sure" (mostly `beside` 0.96 to 1.17), and recording went on by the button. Surfaces seen before
+  and after the break were about 1.5 cm apart in the photos (1.0 cm between photos before it), so the position was good and the check too strict.
+- About 10 frames of the covered camera (nearly black photos) were still fused before the tracking was lost. Most of their points lie on surfaces that were there
+  already, and the finished model shows no trace of the hand.
+- Paused by hand, then covered: it stayed paused. "Move sideways" also comes while paused, where it makes no sense.
+- Still too bright in the textures: the desk, the ceiling beside the lamp and small paper notes.
 
 ### Parallax: Settings → Import scans from another folder (review fixes, 2026-12-08)
 

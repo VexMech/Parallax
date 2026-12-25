@@ -74,9 +74,7 @@ the fewer loose pieces.
 
 From the phone, textured by the app, before (left) and now:
 
-![Desk, app](app_desk.png)
-![Wall, app](app_wall.png)
-![Room, app](app_room.png)
+(The pictures show a private room and are not published.)
 
 Tried for this and dropped: smoothing the mesh (fine shape got worse), closing small holes (see below), a higher weight cap,
 3 or 4 cm voxels (a little smoother, but larger error and less fine shape on all three scans). For the AI depth: a lower weight, aligning it
@@ -97,9 +95,7 @@ PC with the app's settings (4 pages of 2048 pixels). On the phone ours come out 
 
 Photo, Tango3DR, ours:
 
-![Desk](texture_desk.jpg)
-![Wall](texture_wall.jpg)
-![Room](texture_room.jpg)
+(The pictures show a private room and are not published.)
 
 | | desk, Tango3DR | desk, ours | wall, Tango3DR | wall, ours | room, Tango3DR | room, ours |
 |---|---:|---:|---:|---:|---:|---:|
@@ -191,8 +187,7 @@ replaying the scan through the app's code (`eval_parallax --app 1`). Both have s
 So it is about as good: a little closer to the depth, a third of the small holes, slightly less surface at the edges. Single triangles are a bit
 rougher on flat walls.
 
-![Room](live_room.png)
-![Wall](live_wall.png)
+(The pictures show a private room and are not published.)
 
 **Undo** fuses the kept frames again. The result has exactly the triangles the scan had at that frame. Looking back through the frames before
 deciding needs no fusion: 10 frames took 0.4 to 8 ms at 4 and 3 cm, up to 28 ms at 2 cm,
@@ -262,9 +257,7 @@ Left to right: Tango3DR 4 cm, ours 4 cm, stock supereight2 1.5 cm, ours 1.5 cm. 
 top rows. Tango3DR's colours are sharper because its model has textures (photos on the surface). Ours has
 one colour per point so far; the textures came later (see above).
 
-![Desk](desk.png)
-![Backpack and cap on a door](wall_backpack.png)
-![Posters](wall_posters.png)
+(The pictures show a private room and are not published.)
 
 ## Shape
 

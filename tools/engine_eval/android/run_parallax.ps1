@@ -7,7 +7,7 @@
 
 .EXAMPLE
   powershell -ExecutionPolicy Bypass -File tools\engine_eval\android\run_parallax.ps1 -BuildOnly
-  powershell -ExecutionPolicy Bypass -File tools\engine_eval\android\run_parallax.ps1 -Serial RFCR80613VR
+  powershell -ExecutionPolicy Bypass -File tools\engine_eval\android\run_parallax.ps1 -Serial <serial>
 #>
 param(
   [string]$Serial,

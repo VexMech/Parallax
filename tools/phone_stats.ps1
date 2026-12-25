@@ -9,7 +9,7 @@
   must stay flat across scans; "3dr-worker" must exist at most once).
 
 .EXAMPLE
-  powershell -ExecutionPolicy Bypass -File tools\phone_stats.ps1 -Serial RFCR80613VR -Count 60 -Interval 5 -Out scans\x\stats.csv
+  powershell -ExecutionPolicy Bypass -File tools\phone_stats.ps1 -Serial <serial> -Count 60 -Interval 5 -Out scans\x\stats.csv
 #>
 param(
   [Parameter(Mandatory = $true)][string]$Serial,
